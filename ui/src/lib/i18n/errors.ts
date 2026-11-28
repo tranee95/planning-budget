@@ -91,6 +91,7 @@ export const messages: Record<string, string> = {
   'errors.chart.top_n': 'Топ-N — число от 1 до 50.',
   'errors.chart.invalid': 'Описание графика не прошло проверку: проверьте поля и повторите.',
   'errors.month_invalid': 'Месяц указан неверно, нужен формат ГГГГ-ММ.',
+  'errors.date_invalid': 'Дата указана неверно, нужен формат ГГГГ-ММ-ДД.',
   'errors.category.color_invalid': 'Цвет категории задан неверно.',
   'errors.category.in_use':
     'На категорию ссылаются записи, правила импорта, долги или снимки плана: удалить её нельзя, только убрать в архив.',
@@ -112,6 +113,8 @@ export const messages: Record<string, string> = {
   'errors.savings.negative_amount': 'Сумма накопления не может быть отрицательной.',
   'errors.debt.lender_empty': 'Укажите, у кого или откуда взят долг.',
   'errors.debt.date_month_mismatch': 'Дата займа должна быть в месяце займа.',
+  'errors.debt.payment_expense_locked':
+    'Трата платежа по долгу: сумму и месяц задаёт график, а статус «Незапланировано» не подходит.',
   'errors.debt.transaction_linked': 'Для этой траты долг уже создан.',
   'errors.debt.schedule':
     'График погашения не сходится: платежи должны быть положительными, в разные месяцы, не раньше месяца займа, а их сумма — равна сумме долга.',

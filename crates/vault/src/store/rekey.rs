@@ -1,6 +1,6 @@
 //! Перевыпуск ключа шифрования: шаги 1–3 и откат.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use secrecy::{ExposeSecret, SecretString};
 
 use super::{RekeyPlan, VaultStore, unwrap_with_recovery};
@@ -16,7 +16,7 @@ impl VaultStore {
     pub fn begin_rekey(
         &self,
         password: &SecretString,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<RekeyPlan, VaultError> {
         let (mut file, old_dek) = self.verify_password(password, now)?;
         if file.next.is_some() {

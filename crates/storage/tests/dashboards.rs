@@ -5,15 +5,15 @@
     reason = "тестовый файл: паника и есть провал теста"
 )]
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use planning_budget_core::analytics::{ChartSpec, ChartType, standard_dashboard};
 use planning_budget_storage::{CardPlacement, Db, StorageError};
 use tempfile::TempDir;
 
 const KEY: [u8; 32] = [5; 32];
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2026-10-01T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 fn seeded() -> (TempDir, Db) {

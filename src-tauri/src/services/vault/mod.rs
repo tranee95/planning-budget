@@ -7,7 +7,7 @@
 use std::fs;
 use std::io::ErrorKind;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use planning_budget_storage::Db;
 use planning_budget_vault::{KdfParams, VaultError, VaultStore};
 use secrecy::SecretString;
@@ -31,7 +31,7 @@ const AUTOLOCK_KEY: &str = "security.autolock_minutes";
 const LOCK_ON_MINIMIZE_KEY: &str = "security.lock_on_minimize";
 const DEFAULT_AUTOLOCK_MINUTES: u32 = 5;
 
-pub fn status(state: &AppState, now: DateTime<Utc>) -> Result<VaultStatusDto, AppError> {
+pub fn status(state: &AppState, now: Timestamp) -> Result<VaultStatusDto, AppError> {
     let store = state.vault();
     let status = store.status(now).map_err(|e| vault_err(&store, now, e))?;
     Ok(VaultStatusDto {
@@ -66,7 +66,7 @@ pub fn run_migration(state: &AppState) {
 ///
 /// # Errors
 /// `Io`, если перенос снова не удался (созданное откатывается, старая папка не меняется).
-pub fn retry_migration(state: &AppState, now: DateTime<Utc>) -> Result<VaultStatusDto, AppError> {
+pub fn retry_migration(state: &AppState, now: Timestamp) -> Result<VaultStatusDto, AppError> {
     run_migration(state);
     if state.migration_failed() {
         return Err(AppError::Io {
@@ -82,7 +82,7 @@ pub fn retry_migration(state: &AppState, now: DateTime<Utc>) -> Result<VaultStat
 pub fn create(
     state: &AppState,
     password: &SecretString,
-    now: DateTime<Utc>,
+    now: Timestamp,
     kdf: Option<KdfParams>,
 ) -> Result<Zeroizing<String>, AppError> {
     let store = state.vault();
@@ -131,7 +131,7 @@ pub fn create(
 pub fn unlock(
     state: &AppState,
     password: &SecretString,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<Zeroizing<String>>, AppError> {
     let store = state.vault();
     let dek = store
@@ -150,7 +150,7 @@ pub fn unlock_recovery(
     state: &AppState,
     code: &SecretString,
     new_password: &SecretString,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<Zeroizing<String>>, AppError> {
     let store = state.vault();
     let dek = store
@@ -167,7 +167,7 @@ pub fn change_password(
     state: &AppState,
     old: &SecretString,
     new: &SecretString,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), AppError> {
     let store = state.vault();
     store
@@ -183,7 +183,7 @@ pub fn reset(
     state: &AppState,
     password: &SecretString,
     confirm_phrase: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), AppError> {
     if confirm_phrase.trim().to_lowercase() != RESET_PHRASE {
         return Err(AppError::Validation {
@@ -278,7 +278,7 @@ fn secs_to_ms(secs: u64) -> u32 {
 }
 
 /// Ошибки сейфа → `AppError`. После неверного пароля берём актуальную задержку из `vault.json`.
-pub(crate) fn vault_err(store: &VaultStore, now: DateTime<Utc>, err: VaultError) -> AppError {
+pub(crate) fn vault_err(store: &VaultStore, now: Timestamp, err: VaultError) -> AppError {
     let validation = |key: &str, field: &str| AppError::Validation {
         message_key: key.to_owned(),
         field: Some(field.to_owned()),

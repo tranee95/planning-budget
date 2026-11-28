@@ -1,6 +1,7 @@
 //! Поиск палитры: разбор запроса `core::query` и выполнение `storage::search`.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use planning_budget_core::YearMonth;
 use planning_budget_core::query::{ParsedQuery, parse};
 use planning_budget_storage::{Db, LIST_LIMIT, SearchResult};
@@ -188,7 +189,7 @@ pub fn filter_save(
     name: &str,
     query: &str,
     screen: FilterScreenDto,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<SavedFilterDto, AppError> {
     Ok(db
         .saved_filter_save(name, query, screen.into(), now)?
@@ -217,7 +218,7 @@ pub fn suggest(db: &Db, query: &str) -> Result<Vec<TitleSuggestionDto>, AppError
         .collect())
 }
 
-pub fn category_usage(db: &Db, today: NaiveDate) -> Result<Vec<CategoryUsageDto>, AppError> {
+pub fn category_usage(db: &Db, today: Date) -> Result<Vec<CategoryUsageDto>, AppError> {
     let mut since: YearMonth = month_of(today)?;
     for _ in 1..USAGE_MONTHS {
         since = since.pred().unwrap_or(since);

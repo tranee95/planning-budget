@@ -60,8 +60,10 @@ impl Db {
     /// Строки графиков неудалённых долгов.
     fn all_debt_payments(&self) -> Result<Vec<DebtPayment>, StorageError> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT p.debt_id, p.month, p.amount, p.status FROM debt_payments p
-             JOIN v_debts d ON d.id = p.debt_id ORDER BY p.debt_id, p.month",
+            "SELECT p.debt_id, p.month, p.amount, p.status, t.id IS NOT NULL FROM debt_payments p
+             JOIN v_debts d ON d.id = p.debt_id
+             LEFT JOIN transactions t ON t.id = p.transaction_id AND t.deleted_at IS NULL
+             ORDER BY p.debt_id, p.month",
         )?;
         let mut rows = stmt.query([])?;
         let mut out = Vec::new();
@@ -73,6 +75,7 @@ impl Db {
                 month: parse_month(&month)?,
                 amount: Money::from_kopecks(row.get(2)?),
                 status: payment_status_from_str(&status)?,
+                as_expense: row.get(4)?,
             });
         }
         Ok(out)

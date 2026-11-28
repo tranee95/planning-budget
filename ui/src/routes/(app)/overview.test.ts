@@ -1,7 +1,7 @@
 import { clearMocks } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { planApi, summaryApi } from '$lib/api/data';
-import { resetMockBudget, setMockToday } from '$lib/api/mock/budget';
+import { resetMockBudget } from '$lib/api/mock/budget';
 import { resultCache } from '$lib/api/result-cache';
 import { installMocks } from '$lib/api/mock/install';
 import { formatMoney } from '$lib/format';
@@ -10,7 +10,6 @@ import { toasts } from '$lib/stores/toasts.svelte';
 import { OverviewVm, planLockedText } from './overview.svelte';
 
 beforeEach(() => {
-  setMockToday(new Date(2026, 8, 15));
   resultCache.clear();
   installMocks();
   resetMockBudget();
@@ -247,16 +246,95 @@ it('на следующий день расчёты берутся заново:
   }
 });
 
-it('«На неделю»: подпись про оставшиеся недели только у текущего месяца', async () => {
+it('KPI: «Остаток» и «На неделю» с подписями смысла, а не формулы', async () => {
   const vm = new OverviewVm();
   await vm.load('2026-09');
-  expect(vm.weeksHint).toBe('до конца месяца осталось 2,3 недели');
-  await vm.load('2026-08');
-  expect(vm.weeksHint).toBeNull();
+  const s = vm.summary;
+  expect(s?.remaining).toBe((s?.income ?? 0) - (s?.expenses ?? 0) - (s?.savings ?? 0));
+  expect(vm.remainingHint).toBe('можно потратить до конца месяца');
+  expect(vm.perWeekHint).toBe('остаток на 4 недели');
 });
 
-it('«Свободный остаток по факту» — вторая строка под основным числом', async () => {
+it('«Доход»: вся сумма месяца, в подписи — получено и ожидается', async () => {
   const vm = new OverviewVm();
   await vm.load('2026-09');
-  expect(vm.freeActualHint).toBe(`по факту: ${formatMoney(vm.summary?.freeActual ?? 0)}`);
+  const s = vm.summary;
+  expect(vm.incomeHint).toBe(
+    (s?.incomeExpected ?? 0) > 0
+      ? `получено ${formatMoney(s?.incomeReceived ?? 0)} · ожидается ${formatMoney(s?.incomeExpected ?? 0)}`
+      : 'всё получено'
+  );
+});
+
+it('дельта расходов меньше 5 % — нейтральная, больше — по направлению', async () => {
+  const vm = new OverviewVm();
+  await vm.load('2026-09');
+  vm.overview = vm.overview && { ...vm.overview, expensesDeltaPercent: -4 };
+  expect(vm.expensesTone).toBe('neutral');
+  vm.overview = vm.overview && { ...vm.overview, expensesDeltaPercent: 6 };
+  expect(vm.expensesTone).toBe('bad');
+  vm.overview = vm.overview && { ...vm.overview, expensesDeltaPercent: -5 };
+  expect(vm.expensesTone).toBe('good');
+});
+
+it('строки плана несут лимит статьи, если он задан', async () => {
+  const vm = new OverviewVm();
+  await vm.load('2026-09');
+  const withLimit = vm.planLines.filter((l) => l.limit !== null);
+  expect(withLimit.length).toBeGreaterThan(0);
+  for (const l of withLimit) {
+    expect(l.limit?.categoryId).toBe(l.category.id);
+    expect(l.limit?.limit).not.toBeNull();
+  }
+});
+
+it('открывается вкладка «Обзор»; открытые долги попадают в блок, закрытые — нет', async () => {
+  const { debtsApi } = await import('$lib/api/data');
+  await debtsApi.create({
+    lender: 'Кредитная карта',
+    amount: 1_000_000,
+    takenMonth: '2026-09',
+    takenDate: null,
+    categoryId: null,
+    comment: null,
+    schedule: [
+      { month: '2026-10', amount: 500_000 },
+      { month: '2026-11', amount: 500_000 }
+    ]
+  });
+  const vm = new OverviewVm();
+  expect(vm.tab).toBe('overview');
+  await vm.load('2026-09');
+  expect(vm.debts.map((d) => d.lender)).toContain('Кредитная карта');
+  expect(vm.debts.every((d) => !d.closed)).toBe(true);
+});
+
+it('подзаголовок «выше плана» считает ту же «Разницу», что и таблица', async () => {
+  const vm = new OverviewVm();
+  await vm.load('2026-09');
+  const plan = vm.plan;
+  if (plan === null) throw new Error('нет плана');
+  // Плановая сумма выросла, но ничего не оплачено: факт с планом выше, «Разница» — минус.
+  vm.plan = {
+    ...plan,
+    rows: plan.rows.map((r) => ({ ...r, deviation: 100_000, actualDeviation: -100_000 }))
+  };
+  expect(vm.overPlanCount).toBe(0);
+});
+
+it('сбой загрузки долгов не роняет «Обзор»: блок просто пуст', async () => {
+  const { debtsApi } = await import('$lib/api/data');
+  vi.spyOn(debtsApi, 'list').mockRejectedValue(new Error('debt.schedule'));
+  const vm = new OverviewVm();
+  await vm.load('2026-09');
+  expect(vm.error).toBeNull();
+  expect(vm.summary?.month).toBe('2026-09');
+  expect(vm.debts).toEqual([]);
+});
+
+it('«Остаток» без дохода и трат не обещает «можно потратить»', async () => {
+  const vm = new OverviewVm();
+  await vm.load('2025-01');
+  expect(vm.summary?.income).toBe(0);
+  expect(vm.remainingHint).toBe('доходов и трат пока нет');
 });

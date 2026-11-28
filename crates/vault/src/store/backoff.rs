@@ -1,6 +1,6 @@
 //! Задержка после неудачных попыток входа по паролю.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 
 use crate::file::VaultFile;
 
@@ -22,7 +22,7 @@ pub fn backoff_secs(failed_attempts: u32) -> u64 {
 }
 
 /// Сколько секунд ещё ждать до следующей попытки (округление вверх).
-pub(super) fn retry_after(file: &VaultFile, now: DateTime<Utc>) -> u64 {
+pub(super) fn retry_after(file: &VaultFile, now: Timestamp) -> u64 {
     let delay = backoff_secs(file.failed_attempts);
     let (true, Some(last)) = (delay > 0, file.last_failed_at) else {
         return 0;
@@ -30,7 +30,11 @@ pub(super) fn retry_after(file: &VaultFile, now: DateTime<Utc>) -> u64 {
     let Ok(delay_secs) = i64::try_from(delay) else {
         return MAX_BACKOFF_SECS;
     };
-    let remaining_ms = (last + Duration::seconds(delay_secs) - now).num_milliseconds();
+    // Время из файла у конца диапазона дат: сложение переполнилось бы, ждём максимум.
+    let Ok(until) = last.checked_add(SignedDuration::from_secs(delay_secs)) else {
+        return MAX_BACKOFF_SECS;
+    };
+    let remaining_ms = until.duration_since(now).as_millis();
     if remaining_ms <= 0 {
         return 0;
     }

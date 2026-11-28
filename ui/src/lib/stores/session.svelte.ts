@@ -71,6 +71,9 @@ class SessionStore {
     const { recoveryCode } = await vaultApi.create(password);
     this.recoveryCode = recoveryCode;
     this.phase = 'unlocked';
+    // Новое хранилище включило знакомство (`intro_done=false` в файле настроек): в памяти то же
+    // значение, иначе окно всплывёт позже, при первой записи настроек (#343).
+    void prefs.load();
   }
 
   /** Пользователь подтвердил, что сохранил код: убираем его из памяти и идём дальше. */

@@ -10,7 +10,8 @@ import type {
   PlanRepaymentDto,
   SchedulePaymentDto,
   SchedulePreviewDto,
-  TransactionDto
+  TransactionDto,
+  TxStatusDto
 } from '../bindings';
 import { shiftMonth } from '$lib/format';
 
@@ -22,8 +23,27 @@ let debts: DebtDto[] = [];
 let deleted = new Map<number, DebtDto>();
 let nextDebtId = 1;
 let nextPaymentId = 1000;
+/** Строка графика → трата в статье долга (только у долгов со статьёй и без траты-источника). */
+let expenseOf = new Map<number, number>();
+
+export interface DebtExpenses {
+  add(
+    month: string,
+    categoryId: number,
+    title: string,
+    amount: number,
+    status: TxStatusDto,
+    date: string | null
+  ): number;
+  set(
+    id: number,
+    patch: Partial<Pick<TransactionDto, 'status' | 'date' | 'title' | 'categoryId'>>
+  ): void;
+  remove(id: number): void;
+}
 
 export function resetMockDebts(): void {
+  expenseOf = new Map();
   debts = [];
   deleted = new Map();
   nextDebtId = 1;
@@ -46,6 +66,7 @@ function refresh(debt: DebtDto): DebtDto {
   return {
     ...debt,
     remaining: debt.amount - paid,
+    paid,
     paidBp: Math.round((paid / debt.amount) * 10_000),
     closed: debt.amount - paid === 0,
     nextPayment: next
@@ -98,11 +119,11 @@ function previewRows(
   }));
 }
 
-/** Погашения месяца для плана (мок `plan_month`). */
+/** Погашения месяца вне трат для плана (мок `plan_month`): платежи с тратой лежат в своей статье. */
 export function repaymentsOfMonth(month: string): PlanRepaymentDto[] {
   return debts.flatMap((d) =>
     d.payments
-      .filter((p) => p.month === month)
+      .filter((p) => p.month === month && !expenseOf.has(p.id))
       .map((p) => ({
         paymentId: p.id,
         debtId: d.id,
@@ -134,7 +155,41 @@ function save(debt: DebtDto): DebtDto {
   return next;
 }
 
-export function createDebtHandlers(findTransaction: (id: number) => TransactionDto | undefined) {
+export function createDebtHandlers(
+  findTransaction: (id: number) => TransactionDto | undefined,
+  expenses: DebtExpenses
+) {
+  const expenseCategory = (debt: DebtDto): number | null =>
+    debt.transactionId === null ? debt.categoryId : null;
+
+  /** Плановые траты неоплаченных строк следуют за долгом: создаются, обновляются, убираются. */
+  const syncExpenses = (debt: DebtDto): void => {
+    const category = expenseCategory(debt);
+    for (const p of debt.payments.filter((row) => row.status === 'planned')) {
+      const tx = expenseOf.get(p.id);
+      if (category === null) {
+        if (tx !== undefined) {
+          expenses.remove(tx);
+          expenseOf.delete(p.id);
+        }
+      } else if (tx === undefined) {
+        expenseOf.set(
+          p.id,
+          expenses.add(p.month, category, debt.lender, p.amount, 'planned', null)
+        );
+      } else {
+        expenses.set(tx, { title: debt.lender, categoryId: category });
+      }
+    }
+  };
+  const dropPlannedExpenses = (debt: DebtDto): void => {
+    for (const p of debt.payments.filter((row) => row.status === 'planned')) {
+      const tx = expenseOf.get(p.id);
+      if (tx !== undefined) expenses.remove(tx);
+      expenseOf.delete(p.id);
+    }
+  };
+
   const build = (
     input: Omit<DebtInput, 'schedule'> & { transactionId?: number },
     schedule: readonly SchedulePaymentDto[]
@@ -151,6 +206,7 @@ export function createDebtHandlers(findTransaction: (id: number) => TransactionD
       comment: input.comment,
       closed: false,
       remaining: input.amount,
+      paid: 0,
       paidBp: 0,
       nextPayment: null,
       payments: rowsOf(schedule)
@@ -164,7 +220,10 @@ export function createDebtHandlers(findTransaction: (id: number) => TransactionD
         return reject({ code: 'Validation', messageKey: 'errors.debt.lender_empty', field: null });
       }
       const debt = build(args.input, args.input.schedule);
-      return debt ? save(debt) : scheduleError();
+      if (!debt) return scheduleError();
+      const saved = save(debt);
+      syncExpenses(saved);
+      return saved;
     },
     debt_from_tx: (args: { txId: number; lender: string; schedule: SchedulePaymentDto[] }) => {
       const tx = findTransaction(args.txId);
@@ -195,9 +254,10 @@ export function createDebtHandlers(findTransaction: (id: number) => TransactionD
         if (newSchedule === undefined) return scheduleError();
         const full = [...paid, ...newSchedule];
         if (!validSchedule(amount, current.takenMonth, full)) return scheduleError();
+        dropPlannedExpenses(current);
         payments = [...paid, ...rowsOf(newSchedule)].sort((a, b) => a.month.localeCompare(b.month));
       }
-      return save({
+      const saved = save({
         ...current,
         lender: patch.lender?.trim() ?? current.lender,
         amount,
@@ -205,10 +265,13 @@ export function createDebtHandlers(findTransaction: (id: number) => TransactionD
         comment: patch.comment === undefined ? current.comment : patch.comment,
         payments
       });
+      syncExpenses(saved);
+      return saved;
     },
     debts_delete: (args: { id: number }) => {
       const current = debts.find((d) => d.id === args.id);
       if (!current) return reject({ code: 'NotFound', entity: 'record', id: args.id });
+      dropPlannedExpenses(current);
       debts = debts.filter((d) => d.id !== args.id);
       deleted.set(current.id, current);
       return current;
@@ -217,7 +280,9 @@ export function createDebtHandlers(findTransaction: (id: number) => TransactionD
       const row = deleted.get(args.id);
       if (!row) return reject({ code: 'NotFound', entity: 'record', id: args.id });
       deleted.delete(args.id);
-      return save(row);
+      const saved = save(row);
+      syncExpenses(saved);
+      return saved;
     },
     debt_payment_set_status: (args: {
       paymentId: number;
@@ -226,6 +291,21 @@ export function createDebtHandlers(findTransaction: (id: number) => TransactionD
     }) => {
       const debt = debts.find((d) => d.payments.some((p) => p.id === args.paymentId));
       if (!debt) return reject({ code: 'NotFound', entity: 'record', id: args.paymentId });
+      const payment = debt.payments.find((p) => p.id === args.paymentId);
+      const category = expenseCategory(debt);
+      if (payment) {
+        const status: TxStatusDto = args.status === 'paid' ? 'paid' : 'planned';
+        const date =
+          args.status === 'paid' && args.paidDate?.startsWith(payment.month) ? args.paidDate : null;
+        const tx = expenseOf.get(payment.id);
+        if (tx !== undefined) expenses.set(tx, { status, date });
+        else if (category !== null) {
+          expenseOf.set(
+            payment.id,
+            expenses.add(payment.month, category, debt.lender, payment.amount, status, date)
+          );
+        }
+      }
       return save({
         ...debt,
         payments: debt.payments.map((p) =>

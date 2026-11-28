@@ -1,6 +1,7 @@
 //! Доходы: создание, правка, статус, мягкое удаление и восстановление.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use planning_budget_core::{IncomeId, IncomeStatus, Money, YearMonth};
 use rusqlite::{Row, Transaction, TransactionBehavior, params};
 
@@ -17,7 +18,7 @@ const SELECT_INCOME: &str =
 pub struct IncomeRecord {
     pub id: IncomeId,
     pub month: YearMonth,
-    pub date: Option<NaiveDate>,
+    pub date: Option<Date>,
     pub source_name: String,
     pub amount: Money,
     pub status: IncomeStatus,
@@ -29,7 +30,7 @@ pub struct IncomeRecord {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct NewIncome {
     pub month: YearMonth,
-    pub date: Option<NaiveDate>,
+    pub date: Option<Date>,
     pub source_name: String,
     pub amount: Money,
     pub status: IncomeStatus,
@@ -41,7 +42,7 @@ pub struct NewIncome {
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct IncomePatch {
     pub month: Option<YearMonth>,
-    pub date: Option<Option<NaiveDate>>,
+    pub date: Option<Option<Date>>,
     pub source_name: Option<String>,
     pub amount: Option<Money>,
     pub status: Option<IncomeStatus>,
@@ -126,7 +127,7 @@ impl Db {
     pub fn income_create(
         &mut self,
         input: &NewIncome,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<IncomeRecord, StorageError> {
         validate_amount(input.amount)?;
         let source_name = validate_title(&input.source_name)?;
@@ -170,7 +171,7 @@ impl Db {
         &mut self,
         id: IncomeId,
         patch: &IncomePatch,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<IncomeUpdate, StorageError> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let previous = self.income(id)?;
@@ -221,7 +222,7 @@ impl Db {
     ///
     /// # Errors
     /// `NotFound`, если дохода нет или он уже удалён.
-    pub fn income_delete(&mut self, id: IncomeId, now: DateTime<Utc>) -> Result<(), StorageError> {
+    pub fn income_delete(&mut self, id: IncomeId, now: Timestamp) -> Result<(), StorageError> {
         self.soft_delete("incomes", id.0, now)
     }
 
@@ -232,7 +233,7 @@ impl Db {
     pub fn income_restore(
         &mut self,
         id: IncomeId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<IncomeRecord, StorageError> {
         self.restore("incomes", id.0, now)?;
         self.income(id)

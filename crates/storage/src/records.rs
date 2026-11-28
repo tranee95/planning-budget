@@ -1,6 +1,6 @@
 //! Общие части записей трат и доходов: источник, месяц и дата, проверки.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use planning_budget_core::{CategoryId, YearMonth};
 
 use crate::{Db, StorageError};
@@ -39,8 +39,8 @@ pub(crate) fn parse_month(s: &str) -> Result<YearMonth, StorageError> {
     YearMonth::parse(s).map_err(|_| StorageError::Corrupt)
 }
 
-pub(crate) fn parse_date(s: &str) -> Result<NaiveDate, StorageError> {
-    s.parse().map_err(|_| StorageError::Corrupt)
+pub(crate) fn parse_date(s: &str) -> Result<Date, StorageError> {
+    planning_budget_core::records::parse_date(s).ok_or(StorageError::Corrupt)
 }
 
 pub(crate) use planning_budget_core::records::{

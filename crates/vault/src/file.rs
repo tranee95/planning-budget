@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::crypto::{KdfParams, KeySlot};
@@ -44,9 +44,9 @@ pub(crate) struct VaultFile {
     kdf: KdfRecord,
     pub(crate) pw: KeySlot,
     pub(crate) rc: KeySlot,
-    pub(crate) created_at: DateTime<Utc>,
+    pub(crate) created_at: Timestamp,
     pub(crate) failed_attempts: u32,
-    pub(crate) last_failed_at: Option<DateTime<Utc>>,
+    pub(crate) last_failed_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) next: Option<NextKeys>,
 }
@@ -57,7 +57,7 @@ impl VaultFile {
         params: KdfParams,
         pw: KeySlot,
         rc: KeySlot,
-        created_at: DateTime<Utc>,
+        created_at: Timestamp,
     ) -> Self {
         Self {
             version: FORMAT_VERSION,

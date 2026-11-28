@@ -1,6 +1,6 @@
 //! Долги: сервис над хранилищем и `core::calc`.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use planning_budget_core::calc::{
     Ledger, debt_progress, equal_parts_schedule, single_payment_schedule,
 };
@@ -49,6 +49,7 @@ fn to_dto(rec: &DebtRecord) -> Result<DebtDto, AppError> {
             month: p.month,
             amount: p.amount,
             status: p.status,
+            as_expense: p.transaction_id.is_some(),
         })
         .collect();
     let state = debt_progress(rec.amount, &rows)?;
@@ -73,6 +74,7 @@ fn to_dto(rec: &DebtRecord) -> Result<DebtDto, AppError> {
         comment: rec.comment.clone(),
         closed: rec.closed,
         remaining: state.remaining.kopecks(),
+        paid: paid.kopecks(),
         paid_bp: paid.ratio_bp(rec.amount).unwrap_or(0),
         next_payment,
         payments: rec.payments.iter().map(payment_dto).collect(),
@@ -99,7 +101,7 @@ pub fn overview(db: &Db, month: &str, include_closed: bool) -> Result<DebtsOverv
     })
 }
 
-pub fn create(db: &mut Db, input: DebtInput, now: DateTime<Utc>) -> Result<DebtDto, AppError> {
+pub fn create(db: &mut Db, input: DebtInput, now: Timestamp) -> Result<DebtDto, AppError> {
     let record = db.debt_create(
         &NewDebt {
             lender: input.lender,
@@ -126,7 +128,7 @@ pub fn create_from_transaction(
     tx_id: TxId,
     lender: &str,
     rows: &[SchedulePaymentDto],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<DebtDto, AppError> {
     let record = db.debt_create_from_transaction(tx_id, lender, schedule(rows)?, now)?;
     to_dto(&record)
@@ -136,7 +138,7 @@ pub fn update(
     db: &mut Db,
     id: DebtId,
     patch: DebtPatchDto,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<DebtDto, AppError> {
     let record = db.debt_update(
         id,
@@ -157,7 +159,7 @@ pub fn set_payment_status(
     payment_id: i64,
     status: DebtPaymentStatusDto,
     paid_date: Option<&str>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<DebtDto, AppError> {
     let date = paid_date.map(|d| parse_date(d, "paidDate")).transpose()?;
     let record = db.debt_payment_set_status(payment_id, status.into(), date, now)?;
@@ -165,13 +167,13 @@ pub fn set_payment_status(
 }
 
 /// Мягко удаляет долг и возвращает его прежнее состояние (для отмены в UI).
-pub fn delete(db: &mut Db, id: DebtId, now: DateTime<Utc>) -> Result<DebtDto, AppError> {
+pub fn delete(db: &mut Db, id: DebtId, now: Timestamp) -> Result<DebtDto, AppError> {
     let before = to_dto(&db.debt(id)?)?;
     db.debt_delete(id, now)?;
     Ok(before)
 }
 
-pub fn restore(db: &mut Db, id: DebtId, now: DateTime<Utc>) -> Result<DebtDto, AppError> {
+pub fn restore(db: &mut Db, id: DebtId, now: Timestamp) -> Result<DebtDto, AppError> {
     to_dto(&db.debt_restore(id, now)?)
 }
 

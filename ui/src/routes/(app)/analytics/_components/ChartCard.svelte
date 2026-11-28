@@ -133,7 +133,9 @@
     transition: opacity var(--dur-fast) var(--ease-out);
   }
   .card:hover .tools,
-  .card:focus-within .tools,
+  .card:focus-within .tools {
+    opacity: 1;
+  }
   /* поднятая карточка: тень и scale 1,02, на её месте остаётся пустая ячейка сетки */
   .card {
     transition:

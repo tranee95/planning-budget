@@ -4,7 +4,7 @@ use super::{KindAmounts, Ledger, PlanEntry, StatusAmounts};
 use crate::error::{CoreError, MoneyError};
 use crate::model::{BasisPoints, CategoryId, CategoryKind, TxStatus};
 use crate::money::Money;
-use crate::period::{CalendarDay, YearMonth};
+use crate::period::YearMonth;
 
 /// Положение нормы сбережений относительно коридора.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,6 +32,8 @@ pub struct MonthSummary {
     pub free: Money,
     /// «По факту»: `free` без записей со статусом «План».
     pub free_actual: Money,
+    /// «Остаток» Обзора: `income − expenses − savings`, без займов и погашений.
+    pub remaining: Money,
     pub free_cum: Money,
     pub savings_cum: Money,
     pub savings_rate: Option<f64>,
@@ -44,10 +46,8 @@ pub struct MonthSummary {
     pub savings_plan: Money,
     /// Факт − план; отрицательное значение — недобор.
     pub savings_gap: Money,
-    /// «На неделю»: остаток ÷ недели; в текущем месяце — ÷ оставшиеся недели.
+    /// «На неделю»: `remaining ÷ weeks_per_month`.
     pub per_week: Money,
-    /// Оставшиеся недели месяца (дни до конца месяца ÷ 7); только для текущего месяца.
-    pub weeks_left: Option<f64>,
     pub corridor: Corridor,
     /// Сколько доложить до нижней границы коридора.
     pub top_up_to_min: Money,
@@ -104,33 +104,14 @@ impl YearSummary {
 
 impl Ledger<'_> {
     /// Сводка месяца `month`; накопительные значения считаются с января того же года.
-    /// «На неделю» — остаток ÷ `weeks_per_month`; без «сегодня» оставшихся недель нет.
     pub fn month_summary(&self, month: YearMonth) -> Result<MonthSummary, CoreError> {
-        self.summary_of(month, None)
-    }
-
-    /// Сводка месяца с «сегодня»: если `today` в этом месяце, «На неделю» = остаток ÷ оставшиеся
-    /// недели (дни от сегодня до конца месяца включительно ÷ 7, не меньше одного дня), иначе
-    /// прежнее правило.
-    pub fn month_summary_at(
-        &self,
-        month: YearMonth,
-        today: CalendarDay,
-    ) -> Result<MonthSummary, CoreError> {
-        self.summary_of(month, Some(today).filter(|t| t.month() == month))
-    }
-
-    fn summary_of(
-        &self,
-        month: YearMonth,
-        today: Option<CalendarDay>,
-    ) -> Result<MonthSummary, CoreError> {
         let settings = &self.data().settings;
         let totals = self.totals(month);
         let income = totals.income()?;
         let expenses = totals.by_kind.expenses()?;
         let savings = totals.by_kind.savings;
         let free = totals.free()?;
+        let remaining = income.checked_sub(expenses)?.checked_sub(savings)?;
 
         let mut free_cum = Money::ZERO;
         let mut savings_cum = Money::ZERO;
@@ -142,15 +123,7 @@ impl Ledger<'_> {
 
         let plan_rate = self.savings_plan_rate(month);
         let savings_plan = self.savings_plan(month)?;
-        let (per_week, weeks_left) = match today {
-            Some(today) => {
-                let days = today.days_left();
-                let scaled = free.kopecks().checked_mul(7).ok_or(MoneyError::Overflow)?;
-                let per_week = Money::from_kopecks(scaled).div_round(i64::from(days))?;
-                (per_week, Some(f64::from(days) / 7.0))
-            }
-            None => (free.div_round(i64::from(settings.weeks_per_month))?, None),
-        };
+        let per_week = remaining.div_round(i64::from(settings.weeks_per_month))?;
 
         Ok(MonthSummary {
             month,
@@ -163,6 +136,7 @@ impl Ledger<'_> {
             repaid: totals.repaid,
             free,
             free_actual: totals.free_actual()?,
+            remaining,
             free_cum,
             savings_cum,
             savings_rate: savings.ratio(income),
@@ -173,7 +147,6 @@ impl Ledger<'_> {
             savings_plan,
             savings_gap: savings.checked_sub(savings_plan)?,
             per_week,
-            weeks_left,
             corridor: corridor(savings, income, settings.savings_min, settings.savings_max),
             top_up_to_min: top_up(savings, income, settings.savings_min)?,
             top_up_to_norm: top_up(savings, income, settings.savings_norm)?,
@@ -332,6 +305,12 @@ fn top_up(savings: Money, income: Money, target: BasisPoints) -> Result<Money, M
 pub enum SeriesRange {
     /// Двенадцать месяцев года выбранного месяца.
     Year,
+    /// Выбранный месяц.
+    Last1,
+    /// Три месяца, заканчивая выбранным.
+    Last3,
+    /// Шесть месяцев, заканчивая выбранным.
+    Last6,
     /// Двенадцать месяцев, заканчивая выбранным.
     Last12,
     /// Все месяцы с данными, не дальше [`MAX_YEARS_BACK`] лет назад.
@@ -368,12 +347,20 @@ pub fn series_bounds(
     let year = month.year();
     Ok(match range {
         SeriesRange::Year => (YearMonth::first_of_year(year)?, YearMonth::new(year, 12)?),
-        SeriesRange::Last12 => ((0..11).fold(month, |m, _| m.pred().unwrap_or(m)), month),
+        SeriesRange::Last1 => (month, month),
+        SeriesRange::Last3 => (months_back(month, 2), month),
+        SeriesRange::Last6 => (months_back(month, 5), month),
+        SeriesRange::Last12 => (months_back(month, 11), month),
         SeriesRange::All => (
             YearMonth::first_of_year(year.saturating_sub(MAX_YEARS_BACK).max(1970))?,
             YearMonth::new(year, 12)?,
         ),
     })
+}
+
+/// Месяц на `n` раньше; у нижней границы `YearMonth` останавливается.
+fn months_back(month: YearMonth, n: u8) -> YearMonth {
+    (0..n).fold(month, |m, _| m.pred().unwrap_or(m))
 }
 
 /// Входит ли месяц в ряд: в периоде «Всё» месяцы без дохода и расходов пропускаются.
@@ -421,6 +408,12 @@ mod series_tests {
         assert_eq!(
             series_bounds(m, SeriesRange::Last12),
             Ok((ym("2025-11"), m))
+        );
+        assert_eq!(series_bounds(m, SeriesRange::Last1), Ok((m, m)));
+        assert_eq!(series_bounds(m, SeriesRange::Last3), Ok((ym("2026-08"), m)));
+        assert_eq!(
+            series_bounds(ym("2026-03"), SeriesRange::Last6),
+            Ok((ym("2025-10"), ym("2026-03")))
         );
         assert_eq!(
             series_bounds(m, SeriesRange::All),

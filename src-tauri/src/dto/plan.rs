@@ -43,6 +43,9 @@ pub struct PlanRowDto {
     /// `fact − plan`: положительное — потрачено больше плана.
     #[specta(type = specta_typescript::Number)]
     pub deviation: i64,
+    /// `actual − plan`: «Разница» вкладки «План на месяц».
+    #[specta(type = specta_typescript::Number)]
+    pub actual_deviation: i64,
 }
 
 impl From<&PlanRow> for PlanRowDto {
@@ -53,6 +56,7 @@ impl From<&PlanRow> for PlanRowDto {
             fact: r.fact.kopecks(),
             actual: r.actual.kopecks(),
             deviation: r.deviation.kopecks(),
+            actual_deviation: r.actual_deviation.kopecks(),
         }
     }
 }

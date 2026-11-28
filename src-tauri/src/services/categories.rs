@@ -1,6 +1,7 @@
 //! Категории, лимиты и план сбережений.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use planning_budget_core::{BasisPoints, CategoryId, Money, YearMonth};
 use planning_budget_storage::{CategoryPatch, Db, NewCategory, default_categories};
 
@@ -38,17 +39,13 @@ pub fn defaults() -> Result<Vec<DefaultCategoryDto>, AppError> {
 pub fn seed(
     db: &mut Db,
     names: &[String],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(Vec<CategoryDto>, usize), AppError> {
     let added = db.seed_categories(now, Some(names))?;
     Ok((list(db, false)?, added))
 }
 
-pub fn create(
-    db: &mut Db,
-    input: CategoryInput,
-    now: DateTime<Utc>,
-) -> Result<CategoryDto, AppError> {
+pub fn create(db: &mut Db, input: CategoryInput, now: Timestamp) -> Result<CategoryDto, AppError> {
     let created = db.category_create(
         &NewCategory {
             name: input.name,
@@ -65,7 +62,7 @@ pub fn update(
     db: &mut Db,
     id: CategoryId,
     patch: CategoryPatchDto,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<CategoryDto, AppError> {
     let updated = db
         .category_update(
@@ -83,17 +80,12 @@ pub fn update(
 
 /// Архивирует категорию; `today` определяет месяц, с которого процент плана сбережений
 /// становится нулевым.
-pub fn archive(
-    db: &mut Db,
-    id: CategoryId,
-    today: NaiveDate,
-    now: DateTime<Utc>,
-) -> Result<(), AppError> {
+pub fn archive(db: &mut Db, id: CategoryId, today: Date, now: Timestamp) -> Result<(), AppError> {
     db.category_archive(id, month_of(today)?, now)
         .map_err(category_error(id))
 }
 
-pub fn unarchive(db: &mut Db, id: CategoryId, now: DateTime<Utc>) -> Result<(), AppError> {
+pub fn unarchive(db: &mut Db, id: CategoryId, now: Timestamp) -> Result<(), AppError> {
     db.category_unarchive(id, now).map_err(category_error(id))
 }
 
@@ -101,11 +93,7 @@ pub fn delete(db: &mut Db, id: CategoryId) -> Result<(), AppError> {
     db.category_delete(id).map_err(category_error(id))
 }
 
-pub fn reorder(
-    db: &mut Db,
-    ids: Vec<i64>,
-    now: DateTime<Utc>,
-) -> Result<Vec<CategoryDto>, AppError> {
+pub fn reorder(db: &mut Db, ids: Vec<i64>, now: Timestamp) -> Result<Vec<CategoryDto>, AppError> {
     let ids: Vec<CategoryId> = ids.into_iter().map(CategoryId).collect();
     db.categories_reorder(&ids, now)?;
     list(db, false)

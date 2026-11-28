@@ -18,7 +18,7 @@ planning-budget-core.workspace = true
 planning-budget-import.workspace = true
 planning-budget-storage.workspace = true
 planning-budget-vault.workspace = true
-chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+jiff = "1.0.1"
 secrecy = "0.10.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
@@ -34,7 +34,10 @@ tracing = "0.1.44"
 tracing-appender = "0.2.5"
 tracing-subscriber = "0.3.23"
 zeroize = "1.9.0"
-tauri-plugin-updater = "2"
+# Без функции `zip`: релизы публикуют установщики (.exe, .msi, .AppImage, .app.tar.gz), а не zip-архивы,
+# так что распаковщик zip не нужен и zip 4 не попадает в дерево (RUSTSEC-2026-0367, -0368, -0369, -0429,
+# -0545, -0548; #342). Проверка режима релиза — тест в services/updates.rs.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 
 [build-dependencies]
 tauri-build = { version = "2.6.3", features = [] }

@@ -68,7 +68,8 @@ test('цикл месяца: мастер, план готов, долг, тра
   await test.step('итоги: обзор показывает план и факт без ошибок', async () => {
     await page.getByRole('link', { name: 'Обзор' }).click();
     await expect(page.locator('.unallocated .label')).toBeVisible();
-    await expect(page.locator('dt', { hasText: 'Незапланировано' })).toBeVisible();
+    await page.getByRole('tab', { name: 'План на месяц' }).click();
+    await expect(page.locator('.strip').getByText('Незапланировано')).toBeVisible();
   });
 
   expect(problems).toEqual([]);

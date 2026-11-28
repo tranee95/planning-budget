@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('настройки: теги — переименование и удаление с подтверждением', async ({ page }) => {
   await page.goto('/settings?vault=open');
+  await page.getByRole('button', { name: 'Теги', exact: true }).click();
   const list = page.getByRole('list', { name: 'Теги' });
   await expect(list.getByText('Подарки')).toBeVisible();
 
@@ -40,6 +41,7 @@ test('настройки: теги — переименование и удал�
 
 test('настройки: после удаления тега поиск #тег больше не находит траты', async ({ page }) => {
   await page.goto('/settings?vault=open');
+  await page.getByRole('button', { name: 'Теги', exact: true }).click();
   const palette = page.getByRole('dialog', { name: 'Поиск и команды' });
 
   await test.step('до удаления поиск по #Подарки находит трату', async () => {

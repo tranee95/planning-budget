@@ -1,6 +1,6 @@
 //! Сиды при создании хранилища: категории, лимиты, настройки.
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 use planning_budget_core::CategoryKind;
 use planning_budget_core::analytics::standard_dashboard;
 use rusqlite::params;
@@ -94,7 +94,7 @@ impl Db {
     ///
     /// # Errors
     /// Ошибка SQLite или битый встроенный ресурс (последнее ловит тест).
-    pub fn seed_defaults(&mut self, now: DateTime<Utc>) -> Result<(), StorageError> {
+    pub fn seed_defaults(&mut self, now: Timestamp) -> Result<(), StorageError> {
         self.seed_base(now)?;
         self.seed_categories(now, None).map(|_| ())
     }
@@ -104,8 +104,8 @@ impl Db {
     ///
     /// # Errors
     /// Ошибка SQLite.
-    pub fn seed_base(&mut self, now: DateTime<Utc>) -> Result<(), StorageError> {
-        let stamp = now.to_rfc3339_opts(SecondsFormat::Secs, true);
+    pub fn seed_base(&mut self, now: Timestamp) -> Result<(), StorageError> {
+        let stamp = crate::stamp(now);
         let tx = self.conn.transaction()?;
         insert_standard_dashboard(&tx, &stamp)?;
         {
@@ -128,7 +128,7 @@ impl Db {
     /// Ошибка SQLite или битый встроенный ресурс.
     pub fn seed_categories(
         &mut self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         names: Option<&[String]>,
     ) -> Result<usize, StorageError> {
         // Цвет задаёт место в полном наборе: у «Подписок» он один и тот же при любом выборе.
@@ -139,8 +139,8 @@ impl Db {
             .collect();
         // Порядок задаёт файл; в базе он пересчитывается подряд, без пропусков на месте снятых.
         categories.sort_by_key(|(_, c)| c.sort_order);
-        let stamp = now.to_rfc3339_opts(SecondsFormat::Secs, true);
-        let month = now.format("%Y-%m").to_string();
+        let stamp = crate::stamp(now);
+        let month = now.strftime("%Y-%m").to_string();
 
         let tx = self.conn.transaction()?;
         let existing: i64 = tx.query_row("SELECT count(*) FROM categories", [], |r| r.get(0))?;
@@ -189,8 +189,8 @@ impl Db {
     ///
     /// # Errors
     /// `Conflict`, если дашборд уже есть; ошибка SQLite.
-    pub fn seed_standard_dashboard(&mut self, now: DateTime<Utc>) -> Result<(), StorageError> {
-        let stamp = now.to_rfc3339_opts(SecondsFormat::Secs, true);
+    pub fn seed_standard_dashboard(&mut self, now: Timestamp) -> Result<(), StorageError> {
+        let stamp = crate::stamp(now);
         let tx = self.conn.transaction()?;
         if !insert_standard_dashboard(&tx, &stamp)? {
             return Err(StorageError::Conflict("dashboard.exists"));

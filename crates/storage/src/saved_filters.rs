@@ -1,6 +1,6 @@
 //! Сохранённые фильтры: имя, экран и строка запроса языка (`saved_filters`).
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::params;
 
 use crate::{Db, StorageError, stamp};
@@ -74,7 +74,7 @@ impl Db {
         name: &str,
         query: &str,
         screen: FilterScreen,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<SavedFilter, StorageError> {
         let name = name.trim();
         let query = query.trim();

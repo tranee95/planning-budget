@@ -167,6 +167,9 @@ pub struct DebtPayment {
     pub month: YearMonth,
     pub amount: Money,
     pub status: DebtPaymentStatus,
+    /// Оплата записана тратой в статье долга: расход уже учтён в `expenses`, поэтому в `repaid`
+    /// платёж не входит.
+    pub as_expense: bool,
 }
 
 /// Зафиксированный план месяца: значения на момент фиксации.

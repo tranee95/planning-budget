@@ -5,14 +5,14 @@
     reason = "тестовый файл: паника и есть провал теста"
 )]
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use planning_budget_core::{BasisPoints, CategoryKind, Money, TxStatus, YearMonth};
 use planning_budget_storage::{Db, NewCategory, NewTransaction, RecordSource, StorageError};
 use serde_json::json;
 use tempfile::TempDir;
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2026-10-01T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 fn ym(s: &str) -> YearMonth {

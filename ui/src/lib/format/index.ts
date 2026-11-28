@@ -86,16 +86,6 @@ export function formatPercentShort(basisPoints: number): string {
   return `${sign}${normalize(shown)}${NBSP}%`;
 }
 
-const weeks = new Intl.NumberFormat('ru-RU', {
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1
-});
-
-/** Недели одним знаком после запятой: 16/7 → «2,3». Само число приходит из ядра. */
-export function formatWeeks(value: number): string {
-  return weeks.format(value);
-}
-
 /** `YYYY-MM` → «Сентябрь 2026» (`short` — без года). */
 export function formatMonth(month: string, style: 'long' | 'short' = 'long'): string {
   const [year, number] = parseMonth(month);

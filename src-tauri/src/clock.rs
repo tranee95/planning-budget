@@ -4,26 +4,43 @@
 //! местной дате пользователя. Выводить одно из другого нельзя: в UTC+N первые N часов месяца по
 //! UTC ещё прошлый.
 
-use chrono::{DateTime, Datelike as _, Local, NaiveDate, Utc};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use planning_budget_core::YearMonth;
 
 use crate::AppError;
 
+/// Часовой пояс системы. `ZonedDateTime::now()` молча берёт UTC, если пояс не определён, и
+/// «сегодня» уезжает на соседние сутки без следа; здесь тот же откат, но с записью в
+/// журнал — один раз за запуск, без названия пояса.
+fn system_zone() -> TimeZone {
+    static WARNED: AtomicBool = AtomicBool::new(false);
+    TimeZone::try_system().unwrap_or_else(|_| {
+        if !WARNED.swap(true, Ordering::Relaxed) {
+            tracing::warn!("system time zone not detected, local dates follow UTC");
+        }
+        TimeZone::UTC
+    })
+}
+
 /// Момент запроса: метка UTC и местная календарная дата одного и того же мгновения.
 #[derive(Clone, Copy, Debug)]
 pub struct Now {
-    pub utc: DateTime<Utc>,
-    pub today: NaiveDate,
+    pub utc: Timestamp,
+    pub today: Date,
 }
 
 impl Now {
     /// Берёт текущее время один раз; метка и дата не расходятся даже на границе суток.
     #[must_use]
     pub fn capture() -> Self {
-        let local = Local::now();
+        let utc = Timestamp::now();
         Self {
-            utc: local.with_timezone(&Utc),
-            today: local.date_naive(),
+            utc,
+            today: utc.to_zoned_datetime(system_zone()).date(),
         }
     }
 

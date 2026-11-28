@@ -13,9 +13,9 @@ use crate::period::YearMonth;
 pub enum LimitLevel {
     /// Меньше 90% лимита.
     Ok,
-    /// От 90% лимита и до 100% не включая.
+    /// От 90% до 100% лимита включительно: ровно на лимите — предупреждение.
     Warn,
-    /// Лимит исчерпан или превышен (от 100%); при нулевом лимите — любая трата.
+    /// Лимит превышен (больше 100%); при нулевом лимите — любая трата.
     Over,
 }
 
@@ -52,7 +52,7 @@ pub struct MonthLimits {
     pub expenses: Money,
     pub spent_vs_limits: Option<f64>,
     pub limits_remaining: Money,
-    /// Сколько категорий исчерпало лимит или вышло за него (`level = Over`).
+    /// Сколько категорий вышло за лимит (`level = Over`).
     pub over_count: u32,
 }
 
@@ -283,7 +283,7 @@ fn usage_percent(fact: Money, limit: Money) -> i32 {
 fn level(fact: Money, limit: Money) -> LimitLevel {
     if fact.is_zero() {
         LimitLevel::Ok
-    } else if fact >= limit {
+    } else if fact > limit {
         LimitLevel::Over
     } else if i128::from(fact.kopecks()) * 100 < i128::from(limit.kopecks()) * 90 {
         LimitLevel::Ok

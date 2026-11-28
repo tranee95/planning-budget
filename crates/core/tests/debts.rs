@@ -95,6 +95,7 @@ fn with_debt(paid: usize) -> DataSet {
             } else {
                 DebtPaymentStatus::Planned
             },
+            as_expense: false,
         });
     }
     data
@@ -316,4 +317,34 @@ fn debts_summary_reports_remaining_month_payments_and_counts() {
         .unwrap();
     assert_eq!((summary.open_count, summary.closed_count), (0, 1));
     assert_eq!(summary.remaining_total, Money::ZERO);
+}
+
+#[test]
+fn payment_recorded_as_expense_is_not_subtracted_twice() {
+    let mut data = with_debt(1);
+    // Платёж за февраль оплачен тратой на 10 000 ₽ в той же статье.
+    data.debt_payments[0].as_expense = true;
+    data.transactions.push(Transaction {
+        id: TxId(2),
+        month: ym("2026-02"),
+        category_id: CLOTHES,
+        title: "Кредит".to_owned(),
+        amount: rub(10_000),
+        status: TxStatus::Paid,
+        planned_amount: None,
+    });
+    let ledger = Ledger::new(&data).unwrap();
+    let february = ledger.month_summary(ym("2026-02")).unwrap();
+    assert_eq!(february.expenses, rub(10_000));
+    assert_eq!(february.repaid, Money::ZERO);
+    assert_eq!(february.free, rub(90_000));
+    // В сводке «Долги» платёж остаётся оплаченным, а план месяца не вычитает его второй раз.
+    assert_eq!(
+        ledger.debts_summary(ym("2026-02")).unwrap().payments_paid,
+        rub(10_000)
+    );
+    assert_eq!(
+        ledger.repayments_outside_expenses(ym("2026-02")).unwrap(),
+        Money::ZERO
+    );
 }

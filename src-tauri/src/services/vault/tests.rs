@@ -1,4 +1,4 @@
-use chrono::{Duration, TimeZone};
+use jiff::{SignedDuration, Timestamp};
 use tempfile::TempDir;
 
 use super::*;
@@ -15,8 +15,8 @@ fn pw(s: &str) -> SecretString {
     SecretString::from(s)
 }
 
-fn t0() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap()
+fn t0() -> Timestamp {
+    "2026-10-01T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 /// Каталог объявлен первым, чтобы удаляться после состояния (на Windows
@@ -131,7 +131,7 @@ fn wrong_password_reports_backoff_after_three_failures() {
     ));
     assert_eq!(status(&state, t0()).unwrap().retry_after_ms, 1000);
 
-    unlock(&state, &pw(PASSWORD), t0() + Duration::seconds(2)).unwrap();
+    unlock(&state, &pw(PASSWORD), t0() + SignedDuration::from_secs(2)).unwrap();
 }
 
 #[test]

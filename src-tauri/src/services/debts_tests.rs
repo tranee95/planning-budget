@@ -18,8 +18,13 @@ fn debt_overview_reports_remaining_share_and_month_payments() {
     }
     .unwrap();
     assert_eq!(
-        (created.amount, created.remaining, created.paid_bp),
-        (rub(30_000), rub(30_000), 0)
+        (
+            created.amount,
+            created.remaining,
+            created.paid,
+            created.paid_bp
+        ),
+        (rub(30_000), rub(30_000), 0, 0)
     );
     assert_eq!(
         created.next_payment.as_ref().map(|p| p.month.as_str()),
@@ -34,7 +39,11 @@ fn debt_overview_reports_remaining_share_and_month_payments() {
         now(),
     )
     .unwrap();
-    assert_eq!((paid.remaining, paid.paid_bp), (rub(20_000), 3_333));
+    // «Внесено» блока «Долги» на Обзоре: сумма долга − остаток.
+    assert_eq!(
+        (paid.remaining, paid.paid, paid.paid_bp),
+        (rub(20_000), rub(10_000), 3_333)
+    );
     assert_eq!(paid.payments[0].paid_date.as_deref(), Some("2026-10-05"));
 
     let october = debts::overview(&db, "2026-10", false).unwrap();

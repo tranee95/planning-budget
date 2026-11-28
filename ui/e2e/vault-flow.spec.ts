@@ -86,6 +86,7 @@ test('смена пароля в настройках', async ({ page }) => {
   await page.getByLabel('Пароль', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Разблокировать' }).click();
   await page.getByRole('link', { name: 'Настройки' }).click();
+  await page.getByRole('button', { name: 'Безопасность', exact: true }).click();
 
   await page.getByLabel('Текущий пароль').fill(PASSWORD);
   await page.getByLabel('Новый пароль', { exact: true }).fill('a completely new secret');
@@ -101,6 +102,7 @@ test('перевыпуск ключа показывает новый ключ �
   await page.getByLabel('Пароль', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Разблокировать' }).click();
   await page.getByRole('link', { name: 'Настройки' }).click();
+  await page.getByRole('button', { name: 'Опасные действия', exact: true }).click();
 
   await page.getByLabel('Пароль для перевыпуска ключа').fill(PASSWORD);
   await page.getByRole('button', { name: 'Перевыпустить ключ' }).click();

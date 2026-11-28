@@ -17,7 +17,6 @@ import {
   formatMoneyExact,
   formatMoneyTrim,
   formatPercent,
-  formatWeeks,
   monthRange,
   parseMoney,
   pluralRu,
@@ -179,15 +178,6 @@ describe('monthRange', () => {
     expect(monthRange('2026-12').last).toBe('2026-12-31');
     expect(monthRange('2026-02').last).toBe('2026-02-28');
     expect(monthRange('2028-02').last).toBe('2028-02-29');
-  });
-});
-
-describe('formatWeeks', () => {
-  it('недели с одним знаком после запятой и запятой как разделителем', () => {
-    expect(formatWeeks(16 / 7)).toBe('2,3');
-    expect(formatWeeks(1 / 7)).toBe('0,1');
-    expect(formatWeeks(30 / 7)).toBe('4,3');
-    expect(formatWeeks(2)).toBe('2,0');
   });
 });
 

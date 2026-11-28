@@ -27,14 +27,21 @@ function foodCells(page: Page) {
   return page.getByRole('row', { name: /Продукты/ }).getByRole('cell');
 }
 
-test('«Фактически» на обзоре: 0 ₽ после мастера, сумма после оплаты', async ({ page }) => {
+async function openPlanTab(page: Page): Promise<void> {
+  await page.getByRole('tab', { name: 'План на месяц' }).click();
+}
+
+test('«Фактически» на вкладке «План на месяц»: 0 ₽ после мастера, сумма после оплаты', async ({
+  page
+}) => {
   await planWithFood(page);
+  await openPlanTab(page);
 
   await expect(page.getByRole('columnheader', { name: 'Фактически' })).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: 'Факт + план' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Разница' })).toBeVisible();
   await expect(foodCells(page).nth(0)).toHaveText(/^30\s000\s₽/);
   await expect(foodCells(page).nth(1)).toHaveText(/^0\s₽/);
-  await expect(foodCells(page).nth(2)).toHaveText(/^30\s000\s₽/);
+  await expect(foodCells(page).nth(4)).toHaveText(/^−30\s000\s₽/);
 
   await page.getByRole('link', { name: 'Расходы' }).click();
   await page.getByRole('button', { name: 'Добавить трату в Продукты' }).click();
@@ -44,35 +51,78 @@ test('«Фактически» на обзоре: 0 ₽ после мастер�
   await expect(page.getByRole('listitem').filter({ hasText: 'Рынок' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Обзор' }).click();
+  await openPlanTab(page);
   await expect(foodCells(page).nth(1)).toHaveText(/^1\s200\s₽/);
-  await expect(foodCells(page).nth(2)).toHaveText(/^31\s200\s₽/);
+  await expect(foodCells(page).nth(4)).toHaveText(/^−28\s800\s₽/);
 });
 
-test('KPI «Свободный остаток» и «На неделю» подписаны «с учётом плана»', async ({ page }) => {
-  await page.goto('/?vault=open');
-  await page.getByRole('heading', { level: 1, name: 'Обзор' }).waitFor();
-  await expect(page.getByText('после трат и сбережений, с учётом плана')).toBeVisible();
-  await expect(page.getByText('остаток ÷ недели, с учётом плана')).toBeVisible();
-});
-
-test('под «Свободным остатком» строка «по факту», у «На неделю» — оставшиеся недели', async ({
-  page
-}) => {
-  await page.goto('/?vault=open');
-  await page.getByRole('heading', { level: 1, name: 'Обзор' }).waitFor();
-  await expect(page.getByText(/^по факту: /)).toBeVisible();
-  // Мок открывает месяц «сегодня», поэтому показаны оставшиеся недели месяца.
-  await expect(page.getByText(/^до конца месяца осталось \d+,\d недели$/)).toBeVisible();
-});
-
-test('«Отложено» на обзоре — оплаченное, запланированное отдельно («из плана»)', async ({
+test('KPI «Остаток» и «На неделю» объясняют смысл; «Зафиксировать план» видно на обеих вкладках', async ({
   page
 }) => {
   await openSeptember(page);
   await page.getByRole('link', { name: 'Обзор' }).click();
-  const saved = page.locator('dl.summary > div', {
-    has: page.locator('dt', { hasText: 'Отложено' })
-  });
-  await expect(saved).toBeVisible();
-  await expect(saved).toContainText(/из плана [\d\s]+₽/);
+  await expect(page.getByText('можно потратить до конца месяца')).toBeVisible();
+  await expect(page.getByText('остаток на 4 недели')).toBeVisible();
+  const lock = page.getByRole('button', { name: 'Зафиксировать план' });
+  await expect(lock).toBeVisible();
+  await openPlanTab(page);
+  await expect(lock).toBeVisible();
+  await expect(page.getByRole('button', { name: /Не распределено/ })).toBeVisible();
+});
+
+test('«Отложено» на вкладке плана — оплаченное, запланированное отдельно («из плана»)', async ({
+  page
+}) => {
+  await openSeptember(page);
+  await page.getByRole('link', { name: 'Обзор' }).click();
+  await openPlanTab(page);
+  await expect(page.getByText(/^из плана [\d\s]+₽$/)).toBeVisible();
+});
+
+test('«Разница» сверх плана у трат красная, а не серая', async ({ page }) => {
+  await openSeptember(page);
+  await page.getByRole('link', { name: 'Обзор' }).click();
+  await openPlanTab(page);
+  // В моке «Продукты» сентября потрачены сверх плана.
+  const diff = foodCells(page).nth(4);
+  await expect(diff).toHaveText(/^\+/);
+  const [color, unpl] = await diff.evaluate((el) => [
+    getComputedStyle(el).color,
+    (() => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--unpl)';
+      el.appendChild(probe);
+      const c = getComputedStyle(probe).color;
+      probe.remove();
+      return c;
+    })()
+  ]);
+  expect(color).toBe(unpl);
+});
+
+test('периоды графика стоят в одну строку на 1440 и 1280', async ({ page }) => {
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openSeptember(page);
+    await page.getByRole('link', { name: 'Обзор' }).click();
+    const group = page.getByRole('radiogroup', { name: 'Период графика' });
+    const radio = group.getByRole('radio', { name: '1 мес', exact: true });
+    const [g, r] = [await group.boundingBox(), await radio.boundingBox()];
+    expect(g && r && g.height < r.height * 1.8).toBe(true);
+  }
+});
+
+test('все периоды графика переключаются; на вкладке «Обзор» нет блоков плана', async ({ page }) => {
+  await openSeptember(page);
+  await page.getByRole('link', { name: 'Обзор' }).click();
+  const group = page.getByRole('radiogroup', { name: 'Период графика' });
+  for (const name of ['1 мес', '3 мес', '6 мес', '12 мес', '2026', 'Всё']) {
+    const radio = group.getByRole('radio', { name, exact: true });
+    await radio.click();
+    await expect(radio).toHaveAttribute('aria-checked', 'true');
+  }
+  // Итоги плана, полоса статусов и «Взято в долг» живут только на вкладке «План на месяц».
+  await expect(page.locator('.strip')).toHaveCount(0);
+  await expect(page.getByText('План трат', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Взято в долг')).toHaveCount(0);
 });

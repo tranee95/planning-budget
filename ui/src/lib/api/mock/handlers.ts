@@ -3,6 +3,7 @@ import { dashboardHandlers } from './dashboards';
 import {
   budgetHandlers,
   mockAllSavingsCategories,
+  mockDebtExpenses,
   mockSavingsCategories,
   mockSavingsFacts,
   mockSettings,
@@ -124,7 +125,7 @@ function importMockBackup(password: string, label: string): Promise<null> {
 export const handlers = {
   ...budgetHandlers,
   ...dashboardHandlers,
-  ...createDebtHandlers(mockTransactionById),
+  ...createDebtHandlers(mockTransactionById, mockDebtExpenses),
   ...createSavingsHandlers(mockSavingsCategories, mockSavingsFacts, mockAllSavingsCategories),
   app_version: () => '0.0.0-mock',
 

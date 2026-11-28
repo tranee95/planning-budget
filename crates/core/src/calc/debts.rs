@@ -173,7 +173,7 @@ impl Ledger<'_> {
             closed_count: closed,
             remaining_total,
             payments_planned: self.repayments_planned(month)?,
-            payments_paid: self.totals(month).repaid,
+            payments_paid: self.payments_paid(month)?,
         })
     }
 
@@ -192,6 +192,25 @@ impl Ledger<'_> {
             .debt_payments
             .iter()
             .filter(|p| p.month == month)
+            .try_fold(Money::ZERO, |sum, p| Ok(sum.checked_add(p.amount)?))
+    }
+
+    /// Погашения месяца вне трат: то, что план месяца вычитает отдельной строкой. Платёж, оплаченный
+    /// тратой, уже лежит в плане своей статьи, и второй раз его вычитать нельзя.
+    pub fn repayments_outside_expenses(&self, month: YearMonth) -> Result<Money, CoreError> {
+        self.data()
+            .debt_payments
+            .iter()
+            .filter(|p| p.month == month && !p.as_expense)
+            .try_fold(Money::ZERO, |sum, p| Ok(sum.checked_add(p.amount)?))
+    }
+
+    /// Оплачено по графикам месяца, включая платежи, записанные тратой.
+    pub fn payments_paid(&self, month: YearMonth) -> Result<Money, CoreError> {
+        self.data()
+            .debt_payments
+            .iter()
+            .filter(|p| p.month == month && p.status == DebtPaymentStatus::Paid)
             .try_fold(Money::ZERO, |sum, p| Ok(sum.checked_add(p.amount)?))
     }
 }

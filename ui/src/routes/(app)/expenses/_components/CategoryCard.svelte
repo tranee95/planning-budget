@@ -56,7 +56,12 @@
   </div>
 
   {#if limit?.limit != null}
-    <Progress value={paidShare} planned={plannedShare} label="Лимит {block.category.name}" />
+    <Progress
+      value={paidShare}
+      planned={plannedShare}
+      level={limit.level}
+      label="Лимит {block.category.name}"
+    />
   {/if}
 
   <ul>

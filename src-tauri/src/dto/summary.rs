@@ -143,6 +143,9 @@ pub struct MonthSummaryDto {
     /// «По факту»: свободный остаток без записей со статусом «План».
     #[specta(type = specta_typescript::Number)]
     pub free_actual: i64,
+    /// «Остаток» Обзора: доход − расходы − сбережения, без займов и погашений.
+    #[specta(type = specta_typescript::Number)]
+    pub remaining: i64,
     #[specta(type = specta_typescript::Number)]
     pub free_cum: i64,
     #[specta(type = specta_typescript::Number)]
@@ -157,10 +160,9 @@ pub struct MonthSummaryDto {
     pub savings_plan: i64,
     #[specta(type = specta_typescript::Number)]
     pub savings_gap: i64,
+    /// «На неделю»: остаток ÷ недель в месяце.
     #[specta(type = specta_typescript::Number)]
     pub per_week: i64,
-    /// Недели до конца месяца (дни ÷ 7) для «На неделю»; `None` вне текущего месяца.
-    pub weeks_left: Option<f64>,
     pub corridor: CorridorDto,
     #[specta(type = specta_typescript::Number)]
     pub top_up_to_min: i64,
@@ -183,6 +185,7 @@ impl From<&MonthSummary> for MonthSummaryDto {
             repaid: s.repaid.kopecks(),
             free: s.free.kopecks(),
             free_actual: s.free_actual.kopecks(),
+            remaining: s.remaining.kopecks(),
             free_cum: s.free_cum.kopecks(),
             savings_cum: s.savings_cum.kopecks(),
             savings_rate_bp: s.savings_rate_bp,
@@ -192,7 +195,6 @@ impl From<&MonthSummary> for MonthSummaryDto {
             savings_plan: s.savings_plan.kopecks(),
             savings_gap: s.savings_gap.kopecks(),
             per_week: s.per_week.kopecks(),
-            weeks_left: s.weeks_left,
             corridor: s.corridor.into(),
             top_up_to_min: s.top_up_to_min.kopecks(),
             top_up_to_norm: s.top_up_to_norm.kopecks(),
@@ -251,6 +253,15 @@ pub enum SeriesRangeDto {
     /// Двенадцать месяцев года выбранного месяца.
     #[serde(rename = "year")]
     Year,
+    /// Выбранный месяц.
+    #[serde(rename = "1m")]
+    Last1,
+    /// Три месяца, заканчивая выбранным.
+    #[serde(rename = "3m")]
+    Last3,
+    /// Шесть месяцев, заканчивая выбранным.
+    #[serde(rename = "6m")]
+    Last6,
     /// Двенадцать месяцев, заканчивая выбранным.
     #[serde(rename = "12m")]
     Last12,

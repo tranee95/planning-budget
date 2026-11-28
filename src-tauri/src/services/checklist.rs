@@ -6,7 +6,7 @@ use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp};
 use planning_budget_storage::Db;
 use planning_budget_vault::KdfParams;
 use secrecy::SecretString;
@@ -41,8 +41,8 @@ fn pw(s: &str) -> SecretString {
     SecretString::from(s)
 }
 
-fn t0() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap()
+fn t0() -> Timestamp {
+    "2026-10-01T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 /// Каталог объявлен первым: он удаляется после состояния (на Windows открытая БД держит файл).
@@ -723,7 +723,7 @@ fn concurrent_status_calls_do_not_disturb_a_vault_write() {
     }
 
     assert_only_documented_files(dir.path(), "параллельные status и запись");
-    vault::unlock(&state, &pw(PASSWORD), t0() + chrono::Duration::seconds(120)).unwrap();
+    vault::unlock(&state, &pw(PASSWORD), t0() + SignedDuration::from_secs(120)).unwrap();
 }
 
 #[test]

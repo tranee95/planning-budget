@@ -2,20 +2,22 @@
 
 #![allow(clippy::unwrap_used, reason = "тесты")]
 
+use jiff::Timestamp;
+use jiff::civil::Date;
+
 use super::devseed;
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use planning_budget_core::CategoryId;
 use planning_budget_storage::Db;
 use tempfile::TempDir;
 
 pub(super) const KEY: [u8; 32] = [7; 32];
 
-pub(super) fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 15, 12, 0, 0).unwrap()
+pub(super) fn now() -> Timestamp {
+    "2026-09-15T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
-pub(super) fn today() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 9, 15).unwrap()
+pub(super) fn today() -> Date {
+    jiff::civil::date(2026, 9, 15)
 }
 
 pub(super) fn seeded() -> (TempDir, Db) {

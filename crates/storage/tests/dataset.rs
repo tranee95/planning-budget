@@ -5,7 +5,7 @@
     reason = "тестовый файл: паника и есть провал теста"
 )]
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use planning_budget_core::calc::Ledger;
 use planning_budget_core::{DataSet, Money, TxStatus, YearMonth, load_seed};
 use planning_budget_storage::{Db, NewTransaction, RecordSource, StorageError};
@@ -18,8 +18,8 @@ const SEED: &[u8] = include_bytes!(concat!(
     "/../../testdata/seed-2026.json"
 ));
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2026-10-01T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 fn ym(s: &str) -> YearMonth {

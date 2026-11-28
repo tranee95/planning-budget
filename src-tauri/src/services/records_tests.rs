@@ -2,7 +2,8 @@
 
 #![allow(clippy::unwrap_used, reason = "тесты")]
 
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use planning_budget_core::{CategoryId, IncomeId, TxId};
 use planning_budget_storage::Db;
 use tempfile::TempDir;
@@ -16,12 +17,12 @@ use crate::dto::{
 
 const KEY: [u8; 32] = [9; 32];
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 9, 15, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2026-09-15T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
-fn today() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 9, 15).unwrap()
+fn today() -> Date {
+    jiff::civil::date(2026, 9, 15)
 }
 
 fn seeded() -> (TempDir, Db) {
@@ -166,6 +167,34 @@ fn tags_are_created_listed_and_attached_to_a_transaction() {
     assert!(matches!(err, AppError::Conflict { .. }));
     let err = records::tx_tags_set(&mut db, TxId(999_999), vec![tag.id]).unwrap_err();
     assert!(matches!(err, AppError::NotFound { .. }));
+}
+
+/// Дата с фронтенда — только `YYYY-MM-DD`: время и смещение не отбрасываются молча.
+#[test]
+fn a_date_with_time_is_rejected() {
+    let (_dir, mut db) = seeded();
+    let food = db.category_id_by_name("Продукты").unwrap().unwrap();
+    for date in ["2026-09-15T10:00", "20260915"] {
+        let err = records::tx_create(
+            &mut db,
+            TransactionInput {
+                month: "2026-09".into(),
+                date: Some(date.into()),
+                category_id: food.0,
+                title: "Рынок".into(),
+                amount: 100_000,
+                status: TxStatusDto::Paid,
+                comment: None,
+            },
+            now(),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err, AppError::Validation { message_key, field }
+                if message_key == "errors.date_invalid" && field.as_deref() == Some("date")),
+            "{date}: {err:?}"
+        );
+    }
 }
 
 #[test]

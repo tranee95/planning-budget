@@ -1,5 +1,7 @@
 //! Заливка готового `DataSet` в пустую базу: dev-сид из `seed-2026.json` и тесты.
 
+use jiff::Timestamp;
+
 use crate::categories::kind_str;
 use crate::incomes::status_str as income_status_str;
 use crate::transactions::status_str as tx_status_str;
@@ -8,7 +10,6 @@ use crate::writes::{
     insert_override, insert_rate, insert_transaction, upsert_savings_params, upsert_setting,
 };
 use crate::{Db, StorageError, stamp};
-use chrono::{DateTime, Utc};
 use planning_budget_core::{DataSet, Money};
 
 impl Db {
@@ -18,7 +19,7 @@ impl Db {
     /// # Errors
     /// `Conflict("seed.not_empty")`, если в базе уже есть траты или доходы (в том числе
     /// удалённые): заливка не должна ничего затирать.
-    pub fn load_dataset(&mut self, data: &DataSet, now: DateTime<Utc>) -> Result<(), StorageError> {
+    pub fn load_dataset(&mut self, data: &DataSet, now: Timestamp) -> Result<(), StorageError> {
         let used: bool = self.conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM transactions) OR EXISTS (SELECT 1 FROM incomes)",
             [],

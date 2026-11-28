@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use planning_budget_core::query::{Filter, RecordKind, Term};
 use planning_budget_core::{CategoryId, IncomeId, IncomeStatus, Money, TxId, TxStatus, YearMonth};
 use rusqlite::params_from_iter;
@@ -27,7 +27,7 @@ pub struct TransactionHit {
     pub category_id: CategoryId,
     pub category: String,
     pub month: YearMonth,
-    pub date: Option<NaiveDate>,
+    pub date: Option<Date>,
     pub amount: Money,
     pub status: TxStatus,
 }
@@ -38,7 +38,7 @@ pub struct IncomeHit {
     pub id: IncomeId,
     pub source_name: String,
     pub month: YearMonth,
-    pub date: Option<NaiveDate>,
+    pub date: Option<Date>,
     pub amount: Money,
     pub status: IncomeStatus,
 }

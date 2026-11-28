@@ -33,7 +33,7 @@ pub mod updates;
 pub mod vault;
 pub mod vaults;
 
-use chrono::{Datelike as _, NaiveDate};
+use jiff::civil::Date;
 use planning_budget_core::YearMonth;
 
 use crate::AppError;
@@ -44,14 +44,13 @@ pub(crate) fn parse_month(value: &str, field: &str) -> Result<YearMonth, AppErro
 }
 
 /// Дата из строки `YYYY-MM-DD`, пришедшей с фронтенда.
-pub(crate) fn parse_date(value: &str, field: &str) -> Result<NaiveDate, AppError> {
-    value
-        .parse()
-        .map_err(|_| AppError::invalid_field("date_invalid", field))
+pub(crate) fn parse_date(value: &str, field: &str) -> Result<Date, AppError> {
+    planning_budget_core::records::parse_date(value)
+        .ok_or_else(|| AppError::invalid_field("date_invalid", field))
 }
 
 /// Месяц, в который попадает дата.
-pub(crate) fn month_of(date: NaiveDate) -> Result<YearMonth, AppError> {
+pub(crate) fn month_of(date: Date) -> Result<YearMonth, AppError> {
     let year =
         u16::try_from(date.year()).map_err(|_| AppError::invalid_field("date_invalid", "date"))?;
     let month =

@@ -237,6 +237,34 @@ export const mockSavingsCategories = (): CategoryDto[] =>
 export const mockTransactionById = (id: number): TransactionDto | undefined =>
   transactions.find((t) => t.id === id);
 
+/** Траты строк графика долга: мок повторяет связку «строка графика ↔ трата» из хранилища. */
+export const mockDebtExpenses = {
+  add: (
+    month: string,
+    categoryId: number,
+    title: string,
+    amount: number,
+    status: TxStatusDto,
+    date: string | null
+  ): number => {
+    const id = nextId++;
+    transactions = [
+      ...transactions,
+      { id, month, date, categoryId, title, amount, status, comment: null, tagIds: [] }
+    ];
+    return id;
+  },
+  set: (
+    id: number,
+    patch: Partial<Pick<TransactionDto, 'status' | 'date' | 'title' | 'categoryId'>>
+  ): void => {
+    transactions = transactions.map((t) => (t.id === id ? { ...t, ...patch } : t));
+  },
+  remove: (id: number): void => {
+    transactions = transactions.filter((t) => t.id !== id);
+  }
+};
+
 /** Предпросмотр мастера для мока: текущий план месяца плюс введённое (формулы в Rust). */
 function wizardPreview(month: string, input: PlanWizardInputDto): MonthPlanDto {
   const base = planDto(month);
@@ -360,7 +388,14 @@ function planDto(month: string): MonthPlanDto {
     const actual = rows
       .filter((t) => t.categoryId === c.id && t.status !== 'planned')
       .reduce((sum, t) => sum + t.amount, 0);
-    return { categoryId: c.id, plan, fact, actual, deviation: fact - plan };
+    return {
+      categoryId: c.id,
+      plan,
+      fact,
+      actual,
+      deviation: fact - plan,
+      actualDeviation: actual - plan
+    };
   });
   const repayments = repaymentsOfMonth(month);
   const planRepayments = repayments.reduce((sum, r) => sum + r.amount, 0);
@@ -415,10 +450,10 @@ function roundAway(x: number): number {
   return x < 0 ? -Math.round(-x) : Math.round(x);
 }
 
-/** `core::calc::limits::level`: ровно 90 % и ровно 100 % считаются в целых числах. */
+/** `core::calc::limits::level`: ровно 90 % и ровно 100 % — warn, выше — over. */
 function limitLevel(fact: number, limit: number): LimitRowDto['level'] {
   if (fact === 0) return 'ok';
-  if (fact >= limit) return 'over';
+  if (fact > limit) return 'over';
   return fact * 100 < limit * 90 ? 'ok' : 'warn';
 }
 
@@ -443,27 +478,6 @@ function corridorOf(savings: number, income: number): MonthSummaryDto['corridor'
 function topUp(savings: number, income: number, targetBp: number): number {
   if (income <= 0 || targetBp <= 0) return 0;
   return Math.max(0, Math.ceil((income * targetBp) / 10_000) - savings);
-}
-
-/** «Сегодня» мока: подмена нужна тестам, чтобы «На неделю» не зависело от даты запуска. */
-let mockNow: () => Date = () => new Date();
-export function setMockToday(today: Date | null): void {
-  mockNow = today === null ? () => new Date() : () => today;
-}
-
-/**
- * «На неделю»: в текущем месяце остаток ÷ оставшиеся недели
- * (дни от сегодня до конца месяца включительно ÷ 7), иначе остаток ÷ weeksPerMonth.
- */
-function weekly(free: number, month: string): { perWeek: number; weeksLeft: number | null } {
-  const now = mockNow();
-  const [year, mon] = month.split('-').map(Number);
-  if (now.getFullYear() !== year || now.getMonth() + 1 !== mon) {
-    return { perWeek: roundAway(free / settings.weeksPerMonth), weeksLeft: null };
-  }
-  const daysInMonth = new Date(year, mon, 0).getDate();
-  const daysLeft = daysInMonth - now.getDate() + 1;
-  return { perWeek: roundAway((free * 7) / daysLeft), weeksLeft: daysLeft / 7 };
 }
 
 function overview(month: string): MonthOverviewDto {
@@ -518,7 +532,9 @@ function overview(month: string): MonthOverviewDto {
     0
   );
   const free = income - expenses - savings;
-  const { perWeek, weeksLeft } = weekly(free, month);
+  // Сводка мока не учитывает займы и погашения (borrowed = repaid = 0), поэтому остаток здесь
+  // совпадает со свободным; в Rust они различаются.
+  const remaining = income - expenses - savings;
   const savingsPlan = roundAway((income * planRateBp(month)) / 10_000);
   return {
     summary: {
@@ -532,6 +548,7 @@ function overview(month: string): MonthOverviewDto {
       repaid: 0,
       free,
       freeActual: free + plannedOutsideSavings + plannedSavings,
+      remaining,
       freeCum: free,
       savingsCum: savings,
       savingsRateBp: income === 0 ? null : roundAway((savings * 10_000) / income),
@@ -540,8 +557,7 @@ function overview(month: string): MonthOverviewDto {
       savingsPlanOffNorm: planRateBp(month) > 0 && planRateBp(month) !== settings.savingsNormBp,
       savingsPlan,
       savingsGap: savings - savingsPlan,
-      perWeek,
-      weeksLeft,
+      perWeek: roundAway(remaining / settings.weeksPerMonth),
       corridor: corridorOf(savings, income),
       topUpToMin: topUp(savings, income, settings.savingsMinBp),
       topUpToNorm: topUp(savings, income, settings.savingsNormBp),
@@ -898,10 +914,11 @@ export const budgetHandlers = {
   summary_series: (args: { month: string; range: SeriesRangeDto }): MonthSummaryDto[] => {
     const year = Number(args.month.slice(0, 4));
     if (args.range === 'year') return yearSummary(year).months;
-    if (args.range === '12m') {
+    const lastN = { '1m': 1, '3m': 3, '6m': 6, '12m': 12 } as const;
+    if (args.range in lastN) {
       return [...yearSummary(year - 1).months, ...yearSummary(year).months]
         .filter((m) => m.month <= args.month)
-        .slice(-12);
+        .slice(-lastN[args.range as keyof typeof lastN]);
     }
     const years = Array.from({ length: 11 }, (_, i) => yearSummary(year - 10 + i));
     return years.flatMap((y) => y.months).filter((m) => m.income > 0 || m.expenses > 0);

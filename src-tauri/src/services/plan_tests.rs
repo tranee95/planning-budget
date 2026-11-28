@@ -2,12 +2,13 @@
 
 #![allow(clippy::unwrap_used, reason = "тесты")]
 
+use jiff::Timestamp;
+
 use super::test_support::*;
 use super::{plan, records, summary};
 use crate::AppError;
 use crate::clock::Now;
 use crate::dto::{PlanBalanceDto, TxStatusDto};
-use chrono::{NaiveDate, TimeZone, Utc};
 use planning_budget_storage::Db;
 
 #[test]
@@ -125,8 +126,8 @@ fn carry_forward_fills_a_new_month_once_and_rejects_a_bad_month() {
     let (_dir, mut db) = seeded();
     let before = plan::month(&db, "2026-09").unwrap();
     let late = Now {
-        utc: Utc.with_ymd_and_hms(2026, 10, 2, 9, 0, 0).unwrap(),
-        today: NaiveDate::from_ymd_opt(2026, 10, 2).unwrap(),
+        utc: "2026-10-02T09:00:00Z".parse::<Timestamp>().unwrap(),
+        today: jiff::civil::date(2026, 10, 2),
     };
     let created = plan::carry_forward(&mut db, "2026-10", &late).unwrap();
     assert!(created > 0);
@@ -139,12 +140,31 @@ fn carry_forward_fills_a_new_month_once_and_rejects_a_bad_month() {
 }
 
 #[test]
-fn repayments_appear_in_the_month_plan_and_reduce_unallocated() {
+fn debt_with_category_adds_a_planned_expense_and_reduces_unallocated_once() {
+    use super::debts;
+    let (_dir, mut db) = seeded();
+    let before = plan::month(&db, "2026-10").unwrap();
+    {
+        let input = debt_input(&db, three_payments());
+        debts::create(&mut db, input, now())
+    }
+    .unwrap();
+    let after = plan::month(&db, "2026-10").unwrap();
+    // Платёж — плановая трата в статье долга: «Не распределено» уменьшилось один раз.
+    assert_eq!(after.plan_expenses, before.plan_expenses + rub(10_000));
+    assert_eq!(after.plan_repayments, 0);
+    assert_eq!(after.unallocated, before.unallocated - rub(10_000));
+    assert!(after.repayments.is_empty());
+}
+
+#[test]
+fn debt_without_category_keeps_the_repayment_line() {
     use super::debts;
     let (_dir, mut db) = seeded();
     let before = plan::month(&db, "2026-10").unwrap();
     let created = {
-        let input = debt_input(&db, three_payments());
+        let mut input = debt_input(&db, three_payments());
+        input.category_id = None;
         debts::create(&mut db, input, now())
     }
     .unwrap();
@@ -152,9 +172,7 @@ fn repayments_appear_in_the_month_plan_and_reduce_unallocated() {
     assert_eq!(after.plan_repayments, rub(10_000));
     assert_eq!(after.unallocated, before.unallocated - rub(10_000));
     assert_eq!(after.repayments.len(), 1);
-    assert_eq!(after.repayments[0].lender, "Кредитная карта");
     assert_eq!(after.repayments[0].payment_id, created.payments[0].id);
-    // Погашение не расход: расходы месяца не выросли.
     assert_eq!(after.plan_expenses, before.plan_expenses);
 }
 
@@ -293,17 +311,14 @@ fn plan_actual_is_zero_after_the_wizard_and_follows_payments() {
     assert_eq!(cafe.actual, 0);
 }
 #[test]
-fn overview_exposes_free_actual_and_remaining_weeks_only_for_the_current_month() {
+fn overview_exposes_remaining_and_weekly_amount_by_four_weeks() {
     let (_dir, db) = seeded();
-    // «Сегодня» 15 сентября: до конца месяца 16 дней. Значения посчитаны независимо от кода:
-    // доход 163 000 ₽ − оплаченное 88 828 ₽ = 74 172 ₽; 4 272 349 коп. × 7 / 16 → 1 869 153 коп.
+    // Значения посчитаны независимо от кода: доход 163 000 ₽ − оплаченное 88 828 ₽ = 74 172 ₽;
+    // остаток без долгов = свободному, 4 272 349 коп. ÷ 4 → 1 068 087 коп. в любой день месяца.
     let sep = summary::month(&db, "2026-09", today()).unwrap().summary;
     assert_eq!((sep.free, sep.free_actual), (4_272_349, 7_417_200));
-    assert_eq!(sep.per_week, 1_869_153);
-    assert!((sep.weeks_left.unwrap() - 16.0 / 7.0).abs() < 1e-9);
-    // Прошлый месяц: прежнее правило, остаток ÷ 4, без «оставшихся недель».
+    assert_eq!((sep.remaining, sep.per_week), (4_272_349, 1_068_087));
     let aug = summary::month(&db, "2026-08", today()).unwrap().summary;
     assert_eq!(aug.per_week, 751_934);
-    assert_eq!(aug.weeks_left, None);
     assert_eq!(aug.free_actual, aug.free);
 }

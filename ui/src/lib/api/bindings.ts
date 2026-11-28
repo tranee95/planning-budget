@@ -432,6 +432,8 @@ export type DebtDto = {
 	/**  Все платежи оплачены. */
 	closed: boolean,
 	remaining: number,
+	/**  Внесено: сумма долга − остаток. */
+	paid: number,
 	/**  Доля погашенного в базисных пунктах (10 000 = долг закрыт). */
 	paidBp: number,
 	nextPayment: DebtPaymentDto | null,
@@ -723,6 +725,8 @@ export type MonthSummaryDto = {
 	free: number,
 	/**  «По факту»: свободный остаток без записей со статусом «План». */
 	freeActual: number,
+	/**  «Остаток» Обзора: доход − расходы − сбережения, без займов и погашений. */
+	remaining: number,
 	freeCum: number,
 	savingsCum: number,
 	/**  Норма сбережений в базисных пунктах; `None` без дохода. */
@@ -733,9 +737,8 @@ export type MonthSummaryDto = {
 	savingsPlanOffNorm: boolean,
 	savingsPlan: number,
 	savingsGap: number,
+	/**  «На неделю»: остаток ÷ недель в месяце. */
 	perWeek: number,
-	/**  Недели до конца месяца (дни ÷ 7) для «На неделю»; `None` вне текущего месяца. */
-	weeksLeft: number | null,
 	corridor: CorridorDto,
 	topUpToMin: number,
 	topUpToNorm: number,
@@ -766,6 +769,8 @@ export type PlanRowDto = {
 	actual: number,
 	/**  `fact − plan`: положительное — потрачено больше плана. */
 	deviation: number,
+	/**  `actual − plan`: «Разница» вкладки «План на месяц». */
+	actualDeviation: number,
 };
 
 /**  Ввод мастера первого месяца: доходы, суммы по статьям, план накоплений. */
@@ -902,6 +907,12 @@ export type Secret = string;
 export type SeriesRangeDto = 
 /**  Двенадцать месяцев года выбранного месяца. */
 "year" | 
+/**  Выбранный месяц. */
+"1m" | 
+/**  Три месяца, заканчивая выбранным. */
+"3m" | 
+/**  Шесть месяцев, заканчивая выбранным. */
+"6m" | 
 /**  Двенадцать месяцев, заканчивая выбранным. */
 "12m" | 
 /**  Все месяцы с данными (не дальше десяти лет назад). */

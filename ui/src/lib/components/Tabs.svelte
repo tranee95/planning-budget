@@ -6,9 +6,11 @@
     value: T;
     label: string;
     onchange: (value: T) => void;
+    /** Если задан, вкладка получает `id="{idPrefix}-tab-{value}"` и `aria-controls="{idPrefix}-panel"`. */
+    idPrefix?: string;
   };
 
-  let { tabs, value, label, onchange }: Props = $props();
+  let { tabs, value, label, onchange, idPrefix }: Props = $props();
 
   function onKeydown(event: KeyboardEvent, index: number): void {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
@@ -28,6 +30,8 @@
     <button
       type="button"
       role="tab"
+      id={idPrefix ? `${idPrefix}-tab-${tab.value}` : undefined}
+      aria-controls={idPrefix ? `${idPrefix}-panel` : undefined}
       aria-selected={value === tab.value}
       tabindex={value === tab.value ? 0 : -1}
       class:active={value === tab.value}

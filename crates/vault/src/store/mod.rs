@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use secrecy::{ExposeSecret, SecretString};
 
 use crate::crypto::{self, Dek, KdfParams, KeySlot, random_array};
@@ -56,7 +56,7 @@ impl VaultStore {
         }
     }
 
-    pub fn status(&self, now: DateTime<Utc>) -> Result<VaultStatus, VaultError> {
+    pub fn status(&self, now: Timestamp) -> Result<VaultStatus, VaultError> {
         if !self.dir.exists() {
             return Ok(VaultStatus {
                 exists: false,
@@ -71,11 +71,7 @@ impl VaultStore {
     }
 
     /// Создаёт сейф с калиброванными параметрами Argon2id.
-    pub fn create(
-        &self,
-        password: &SecretString,
-        now: DateTime<Utc>,
-    ) -> Result<Created, VaultError> {
+    pub fn create(&self, password: &SecretString, now: Timestamp) -> Result<Created, VaultError> {
         self.create_with_params(password, crypto::calibrate()?, now)
     }
 
@@ -84,7 +80,7 @@ impl VaultStore {
         &self,
         password: &SecretString,
         params: KdfParams,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Created, VaultError> {
         check_new_password(password)?;
         params.validate()?;
@@ -103,7 +99,7 @@ impl VaultStore {
 
     /// Вход по паролю. Неверный пароль увеличивает счётчик в `vault.json`,
     /// после третьей подряд неудачи включается задержка.
-    pub fn unlock(&self, password: &SecretString, now: DateTime<Utc>) -> Result<Dek, VaultError> {
+    pub fn unlock(&self, password: &SecretString, now: Timestamp) -> Result<Dek, VaultError> {
         let (_, dek) = self.verify_password(password, now)?;
         Ok(dek)
     }
@@ -113,7 +109,7 @@ impl VaultStore {
         &self,
         old: &SecretString,
         new: &SecretString,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), VaultError> {
         check_new_password(new)?;
         let (mut file, dek) = self.verify_password(old, now)?;
@@ -156,7 +152,7 @@ impl VaultStore {
     fn verify_password(
         &self,
         password: &SecretString,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(VaultFile, Dek), VaultError> {
         let mut file = self.dir.load_for_update()?;
         if file.last_failed_at.is_some_and(|last| last > now) {

@@ -8,14 +8,14 @@
     reason = "тестовый файл: паника и есть провал теста"
 )]
 
-use chrono::{TimeZone, Utc};
+use jiff::Timestamp;
 use planning_budget_storage::Db;
 use tempfile::TempDir;
 
 fn db_with_rows() -> (TempDir, Db) {
     let dir = TempDir::new().unwrap();
     let mut db = Db::create(&dir.path().join("budget.db"), &[5; 32]).unwrap();
-    db.seed_defaults(Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap())
+    db.seed_defaults("2026-10-01T12:00:00Z".parse::<Timestamp>().unwrap())
         .unwrap();
     let conn = db.conn();
     conn.execute_batch("BEGIN").unwrap();

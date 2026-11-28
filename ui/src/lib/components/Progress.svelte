@@ -1,18 +1,27 @@
 <script lang="ts">
+  import type { LimitLevelDto } from '$lib/api/bindings';
+
   type Props = {
     /** Оплачено, доля лимита; 1 = лимит исчерпан. Может быть больше 1. */
     value: number;
     /** Запланировано сверх оплаченного, та же шкала. */
     planned?: number;
     label: string;
-    /** `limit` — расход против лимита (жёлтый с 90 %, красный от 100 %); `goal` — движение к цели (долг, накопление): 100 % — хорошо. */
+    /** `limit` — расход против лимита; `goal` — движение к цели (долг, накопление): 100 % — хорошо. */
     kind?: 'limit' | 'goal';
+    /** Уровень лимита из Rust (`LimitRowDto.level`): точнее доли в `f64` на границе 100 %. */
+    level?: LimitLevelDto | null;
   };
 
-  let { value, planned = 0, label, kind = 'limit' }: Props = $props();
+  let { value, planned = 0, label, kind = 'limit', level: given = null }: Props = $props();
 
+  /** Без уровня из Rust: доли в `f64` сравниваются с допуском, ровно 100 % — ещё «warn». */
+  const EPS = 1e-9;
   const level = $derived(
-    kind === 'goal' ? 'ok' : value + planned >= 1 ? 'over' : value + planned >= 0.9 ? 'warn' : 'ok'
+    kind === 'goal'
+      ? 'ok'
+      : (given ??
+          (value + planned > 1 + EPS ? 'over' : value + planned >= 0.9 - EPS ? 'warn' : 'ok'))
   );
   const paidScale = $derived(Math.min(Math.max(value, 0), 1));
   const plannedScale = $derived(Math.min(Math.max(value + planned, 0), 1));

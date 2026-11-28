@@ -17,6 +17,9 @@ pub struct PlanRow {
     pub actual: Money,
     /// `fact − plan`: положительное — потрачено больше плана.
     pub deviation: Money,
+    /// `actual − plan` — «Разница» вкладки «План на месяц»: отрицательное — ещё не
+    /// потрачено, положительное — потрачено сверх плана.
+    pub actual_deviation: Money,
 }
 
 /// План месяца.
@@ -178,11 +181,12 @@ impl Ledger<'_> {
                 fact,
                 actual,
                 deviation: fact.checked_sub(plan)?,
+                actual_deviation: actual.checked_sub(plan)?,
             });
         }
         let plan_repayments = match locked {
             Some(l) => l.repayments_planned,
-            None => self.repayments_planned(month)?,
+            None => self.repayments_outside_expenses(month)?,
         };
         let unallocated = income
             .checked_sub(plan_expenses)?
@@ -231,19 +235,28 @@ impl Ledger<'_> {
         Ok(LockSnapshot {
             planned_amounts,
             savings,
-            repayments_planned: self.repayments_planned(month)?,
+            repayments_planned: self.repayments_outside_expenses(month)?,
         })
     }
 
     /// Строки, которые «Скопировать план из прошлого месяца» создаёт в целевом месяце со статусом «План»:
     /// плановые суммы источника (по фиксации, если месяц зафиксирован, иначе по статусам), без
     /// накоплений: их план идёт по процентам и суммам, а погашения — по графикам долгов.
-    pub fn plan_copy_rows(&self, from: YearMonth) -> Vec<PlanCopyRow> {
+    ///
+    /// `skip` — траты, которые вести заново не нужно: плановые траты строк графика долга (у каждого
+    /// месяца свои, их создаёт долг).
+    pub fn plan_copy_rows(
+        &self,
+        from: YearMonth,
+        skip: &std::collections::BTreeSet<TxId>,
+    ) -> Vec<PlanCopyRow> {
         let locked = self.data().locked_plans.contains_key(&from);
         self.data()
             .transactions
             .iter()
-            .filter(|t| t.month == from && !self.is_savings_category(t.category_id))
+            .filter(|t| {
+                t.month == from && !skip.contains(&t.id) && !self.is_savings_category(t.category_id)
+            })
             .filter_map(|t| {
                 let amount = if locked {
                     t.planned_amount

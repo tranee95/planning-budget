@@ -5,7 +5,8 @@
     reason = "тестовый файл: паника и есть провал теста"
 )]
 
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use jiff::civil::Date;
+use jiff::{SignedDuration, Timestamp};
 use planning_budget_core::{CategoryId, IncomeStatus, Money, TxStatus, YearMonth};
 use planning_budget_storage::{
     Db, IncomePatch, NewIncome, NewTransaction, RecordSource, StorageError, TransactionPatch,
@@ -14,15 +15,15 @@ use tempfile::TempDir;
 
 const KEY: [u8; 32] = [5; 32];
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2026-10-01T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 fn ym(s: &str) -> YearMonth {
     YearMonth::parse(s).unwrap()
 }
 
-fn day(s: &str) -> NaiveDate {
+fn day(s: &str) -> Date {
     s.parse().unwrap()
 }
 
@@ -339,7 +340,7 @@ fn income_date_can_be_set_and_cleared_by_a_patch() {
     let income = db
         .income_create(&new_income("2026-10", "Зарплата"), now())
         .unwrap();
-    let day = NaiveDate::from_ymd_opt(2026, 10, 5).unwrap();
+    let day = jiff::civil::date(2026, 10, 5);
     let set = db
         .income_update(
             income.id,
@@ -429,4 +430,34 @@ fn returned_records_equal_a_fresh_read_and_a_rejected_write_leaves_no_open_trans
     ));
     db.transaction_create(&new_tx(food, "2026-10", "Молоко"), now())
         .unwrap();
+}
+
+/// Строки дат и меток в базе не меняются при смене библиотеки дат: метка — RFC 3339
+/// с точностью до секунды и `Z` (доли секунды отбрасываются), дата — `YYYY-MM-DD`.
+#[test]
+fn stored_stamps_and_dates_keep_their_text_format() {
+    let (_dir, mut db) = seeded();
+    let category = food(&db);
+    let at = now() + SignedDuration::from_millis(750);
+    let tx = db
+        .transaction_create(
+            &NewTransaction {
+                date: Some(day("2026-10-05")),
+                ..new_tx(category, "2026-10", "Хлеб")
+            },
+            at,
+        )
+        .unwrap();
+    let (date, created, updated): (String, String, String) = db
+        .conn()
+        .query_row(
+            "SELECT date, created_at, updated_at FROM transactions WHERE id = ?1",
+            [tx.id.0],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(date, "2026-10-05");
+    assert_eq!(created, "2026-10-01T12:00:00Z");
+    assert_eq!(updated, "2026-10-01T12:00:00Z");
+    assert_eq!(db.transaction(tx.id).unwrap().date, Some(day("2026-10-05")));
 }

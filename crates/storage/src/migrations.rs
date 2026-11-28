@@ -20,6 +20,7 @@ const SCRIPTS: &[&str] = &[
     include_str!("../migrations/010_saved_filter_screen.sql"),
     include_str!("../migrations/011_limit_tombstone.sql"),
     include_str!("../migrations/012_month_carry.sql"),
+    include_str!("../migrations/013_debt_payment_expense.sql"),
 ];
 
 /// Только вперёд: старые файлы не редактируются, схема меняется новой миграцией.

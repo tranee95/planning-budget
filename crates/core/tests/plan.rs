@@ -127,6 +127,7 @@ fn october() -> DataSet {
         month: ym("2026-10"),
         amount: rub(10_000),
         status: DebtPaymentStatus::Planned,
+        as_expense: false,
     });
     data
 }
@@ -273,13 +274,21 @@ fn copy_rows_use_statuses_when_open_and_planned_amounts_when_locked() {
             .map(|r| (r.category_id.0, r.amount.kopecks() / 100))
             .collect()
     };
-    let open = titles(Ledger::new(&data).unwrap().plan_copy_rows(ym("2026-10")));
+    let open = titles(
+        Ledger::new(&data)
+            .unwrap()
+            .plan_copy_rows(ym("2026-10"), &Default::default()),
+    );
     assert_eq!(open, vec![(1, 30_000), (1, 5_000), (2, 20_000)]);
 
     lock(&mut data, "2026-10");
     data.transactions[0].amount = rub(32_000);
     // Копируется то, что планировали, а не то, что вышло по факту.
-    let locked = titles(Ledger::new(&data).unwrap().plan_copy_rows(ym("2026-10")));
+    let locked = titles(
+        Ledger::new(&data)
+            .unwrap()
+            .plan_copy_rows(ym("2026-10"), &Default::default()),
+    );
     assert_eq!(locked, vec![(1, 30_000), (1, 5_000), (2, 20_000)]);
 }
 
@@ -288,7 +297,9 @@ fn copy_rows_skip_savings_categories() {
     let mut data = base();
     spend(&mut data, "2026-10", SAVE, 14_000, TxStatus::Paid, None);
     spend(&mut data, "2026-10", FOOD, 1_000, TxStatus::Planned, None);
-    let rows = Ledger::new(&data).unwrap().plan_copy_rows(ym("2026-10"));
+    let rows = Ledger::new(&data)
+        .unwrap()
+        .plan_copy_rows(ym("2026-10"), &Default::default());
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].category_id, FOOD);
 }
@@ -358,6 +369,8 @@ fn actual_excludes_planned_records_and_leaves_fact_unchanged() {
     let fun = row(&p, FUN);
     assert_eq!((fun.fact, fun.actual), (rub(23_000), rub(23_000)));
     assert_eq!(row(&p, SAVE).actual, Money::ZERO);
+    // «Разница» вкладки «План на месяц»: факт без плановых записей − план.
+    assert_eq!(food.actual_deviation, rub(-5_000));
 }
 
 #[test]
@@ -369,6 +382,7 @@ fn actual_is_zero_for_a_month_with_only_planned_lines() {
         (food.plan, food.fact, food.actual, food.deviation),
         (rub(30_000), rub(30_000), Money::ZERO, Money::ZERO)
     );
+    assert_eq!(food.actual_deviation, rub(-30_000));
 }
 
 #[test]

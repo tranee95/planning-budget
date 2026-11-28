@@ -1,6 +1,6 @@
 //! Категории: список, создание, правка, порядок, архив, удаление.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use planning_budget_core::{Category, CategoryId, CategoryKind, YearMonth};
 use rusqlite::{OptionalExtension as _, Row, params};
 
@@ -132,7 +132,7 @@ impl Db {
     pub fn category_create(
         &mut self,
         input: &NewCategory,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Category, StorageError> {
         let name = validate_name(&input.name)?;
         validate_color(&input.color)?;
@@ -165,7 +165,7 @@ impl Db {
                 0,
                 0,
                 0,
-                &now.format("%Y-%m").to_string(),
+                &now.strftime("%Y-%m").to_string(),
             )?;
         }
         tx.commit()?;
@@ -180,7 +180,7 @@ impl Db {
         &mut self,
         id: CategoryId,
         patch: &CategoryPatch,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<Category, StorageError> {
         let current = self.category(id)?;
         let name = match &patch.name {
@@ -211,7 +211,7 @@ impl Db {
     pub fn categories_reorder(
         &mut self,
         ids: &[CategoryId],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StorageError> {
         let tx = self.conn.transaction()?;
         let mut active: Vec<i64> = {
@@ -250,7 +250,7 @@ impl Db {
         &mut self,
         id: CategoryId,
         month: YearMonth,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StorageError> {
         let category = self.category(id)?;
         if category.archived {
@@ -289,7 +289,7 @@ impl Db {
     pub fn category_unarchive(
         &mut self,
         id: CategoryId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StorageError> {
         self.category(id)?;
         self.conn

@@ -21,7 +21,7 @@
   </tr>
   <tr>
     <td><img src="assets/screenshots/expenses-menu-light.png" alt="Контекстное меню траты"></td>
-    <td><img src="assets/screenshots/settings-vaults-light.png" alt="Хранилища и резервные копии"></td>
+    <td><img src="assets/screenshots/settings-vaults-light.png" alt="Хранилища"></td>
   </tr>
   <tr>
     <td colspan="2"><img src="assets/screenshots/settings-tags-light.png" alt="Управление тегами"></td>
@@ -73,7 +73,15 @@
 
 ## Установка
 
-Установщики для Windows, macOS и Linux лежат на странице [Releases](../../releases). Скачайте файл для своей системы и запустите его. Установщики пока не подписаны, поэтому Windows SmartScreen и macOS Gatekeeper покажут предупреждение о неизвестном издателе: его нужно подтвердить вручную. Дальше обновления приходят из самого приложения.
+Установщики для Windows, macOS и Linux лежат на странице [Releases](../../releases). Скачайте файл для своей системы и запустите его. Установщики Windows подписываются сертификатом SignPath Foundation, если в описании релиза сказано, что они подписаны (см. [Code signing policy](#code-signing-policy)). Установщики macOS и Linux не подписаны, поэтому macOS Gatekeeper покажет предупреждение о неизвестном издателе: его нужно подтвердить вручную. То же сделает Windows SmartScreen для релизов без подписи. Дальше обновления приходят из самого приложения.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Подписываются только установщики Windows (`.msi` и `-setup.exe`), собранные из исходников этого репозитория в GitHub Actions (`.github/workflows/release.yml`) при публикации тега `vX.Y.Z`. Что именно подписывается, описано в `.signpath/artifact-configuration.xml`.
+- Роли: автор, ревьюер и утверждающий подпись — владелец репозитория [tranee95](https://github.com/tranee95). Каждый запрос на подпись релиза утверждается вручную.
+- Приватность: приложение передаёт данные в сеть только при проверке обновлений, без данных пользователя, и эту проверку можно отключить (см. [Безопасность и приватность](#безопасность-и-приватность)).
 
 ## Первый запуск
 

@@ -213,7 +213,7 @@ mod tests {
         let st = state(&dir);
         st.set_migration_failed(true);
         crate::prefs::set_autolock_minutes(&st.paths().prefs(), Some(15)).unwrap();
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
 
         add(&st, "Другое").unwrap();
         assert!(

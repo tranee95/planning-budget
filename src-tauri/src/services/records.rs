@@ -1,6 +1,7 @@
 //! Траты, доходы и теги.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use planning_budget_core::{CategoryId, IncomeId, Money, TagId, TxId};
 use planning_budget_storage::{
     Db, IncomePatch, NewIncome, NewTransaction, RecordSource, StorageError, TransactionPatch,
@@ -21,7 +22,7 @@ fn income_error(id: IncomeId) -> impl Fn(StorageError) -> AppError {
     move |e| AppError::from_storage(e, "income", id.0)
 }
 
-fn optional_date(value: Option<&String>, field: &str) -> Result<Option<NaiveDate>, AppError> {
+fn optional_date(value: Option<&String>, field: &str) -> Result<Option<Date>, AppError> {
     value.map(|d| parse_date(d, field)).transpose()
 }
 
@@ -29,7 +30,7 @@ fn optional_date(value: Option<&String>, field: &str) -> Result<Option<NaiveDate
 fn date_patch(
     value: Option<Option<String>>,
     field: &str,
-) -> Result<Option<Option<NaiveDate>>, AppError> {
+) -> Result<Option<Option<Date>>, AppError> {
     value
         .map(|d| d.map(|d| parse_date(&d, field)).transpose())
         .transpose()
@@ -47,7 +48,7 @@ pub fn tx_list(db: &Db, month: &str) -> Result<Vec<TransactionDto>, AppError> {
 pub fn tx_create(
     db: &mut Db,
     input: TransactionInput,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<TransactionDto, AppError> {
     let created = db.transaction_create(
         &NewTransaction {
@@ -69,7 +70,7 @@ pub fn tx_update(
     db: &mut Db,
     id: TxId,
     patch: TransactionPatchDto,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<TxUpdateResultDto, AppError> {
     let result = db
         .transaction_update(
@@ -100,7 +101,7 @@ pub fn tx_set_status(
     db: &mut Db,
     id: TxId,
     status: TxStatusDto,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<TxUpdateResultDto, AppError> {
     tx_update(
         db,
@@ -114,13 +115,13 @@ pub fn tx_set_status(
 }
 
 /// Мягко удаляет трату и возвращает её прежнее состояние: по нему UI обновляет кэш месяца.
-pub fn tx_delete(db: &mut Db, id: TxId, now: DateTime<Utc>) -> Result<TransactionDto, AppError> {
+pub fn tx_delete(db: &mut Db, id: TxId, now: Timestamp) -> Result<TransactionDto, AppError> {
     let before = db.transaction(id).map_err(tx_error(id))?;
     db.transaction_delete(id, now).map_err(tx_error(id))?;
     Ok((&before).into())
 }
 
-pub fn tx_restore(db: &mut Db, id: TxId, now: DateTime<Utc>) -> Result<TransactionDto, AppError> {
+pub fn tx_restore(db: &mut Db, id: TxId, now: Timestamp) -> Result<TransactionDto, AppError> {
     let restored = db.transaction_restore(id, now).map_err(tx_error(id))?;
     Ok((&restored).into())
 }
@@ -144,7 +145,7 @@ pub fn incomes_list(db: &Db, month: &str) -> Result<Vec<IncomeDto>, AppError> {
 pub fn income_create(
     db: &mut Db,
     input: IncomeInput,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<IncomeDto, AppError> {
     let created = db.income_create(
         &NewIncome {
@@ -165,7 +166,7 @@ pub fn income_update(
     db: &mut Db,
     id: IncomeId,
     patch: IncomePatchDto,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<IncomeUpdateResultDto, AppError> {
     let result = db
         .income_update(
@@ -191,17 +192,13 @@ pub fn income_update(
     })
 }
 
-pub fn income_delete(db: &mut Db, id: IncomeId, now: DateTime<Utc>) -> Result<IncomeDto, AppError> {
+pub fn income_delete(db: &mut Db, id: IncomeId, now: Timestamp) -> Result<IncomeDto, AppError> {
     let before = db.income(id).map_err(income_error(id))?;
     db.income_delete(id, now).map_err(income_error(id))?;
     Ok((&before).into())
 }
 
-pub fn income_restore(
-    db: &mut Db,
-    id: IncomeId,
-    now: DateTime<Utc>,
-) -> Result<IncomeDto, AppError> {
+pub fn income_restore(db: &mut Db, id: IncomeId, now: Timestamp) -> Result<IncomeDto, AppError> {
     let restored = db.income_restore(id, now).map_err(income_error(id))?;
     Ok((&restored).into())
 }

@@ -22,15 +22,23 @@
 
   // Фокус, с которого открыли меню: после закрытия он возвращается туда, если не ушёл в другое окно.
   const opener = document.activeElement;
+
+  /** Возвращает фокус туда, откуда открыли меню, не прокручивая страницу (меню могли закрыть колесом). */
+  function restoreFocus(): void {
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+  }
+
+  /** Закрытие изнутри: фокус возвращается, пока меню ещё в DOM. Возврат после удаления зависел
+   *  от того, остался ли фокус на body, и на CI иногда не срабатывал (#347). */
+  function close(): void {
+    if (menu?.contains(document.activeElement)) restoreFocus();
+    onclose();
+  }
+
+  // Меню закрыл родитель (например, строку удалили): фокус был в удалённом меню и упал на body.
   onDestroy(() => {
     setTimeout(() => {
-      if (
-        document.activeElement === document.body &&
-        opener instanceof HTMLElement &&
-        opener.isConnected
-      ) {
-        opener.focus();
-      }
+      if (document.activeElement === document.body) restoreFocus();
     }, 0);
   });
 
@@ -58,11 +66,13 @@
 
   /** Нажатие вне меню закрывает его. */
   function outside(event: Event): void {
-    if (!(event.target instanceof Node && menu?.contains(event.target))) onclose();
+    if (!(event.target instanceof Node && menu?.contains(event.target))) close();
   }
 
   function choose(item: MenuItem): void {
     if (item.disabled) return;
+    // Фокус возвращается до действия: пункт может сам увести его (редактор, окно тегов).
+    restoreFocus();
     onselect(item.id);
     onclose();
   }
@@ -71,12 +81,12 @@
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      onclose();
+      close();
       return;
     }
     if (event.key === 'Tab') {
-      event.preventDefault();
-      onclose();
+      // Без preventDefault: фокус уже на кнопке-источнике, и Tab переводит его дальше (WAI-ARIA).
+      close();
       return;
     }
     const buttons = [...(menu?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])];
@@ -95,7 +105,7 @@
   }
 </script>
 
-<svelte:window onresize={onclose} onblur={onclose} onpointerdown={outside} onwheel={onclose} />
+<svelte:window onresize={close} onblur={close} onpointerdown={outside} onwheel={close} />
 
 <ul
   bind:this={menu}

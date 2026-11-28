@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Конфигурация артефактов SignPath для релизов Windows (копия того, что настроено в проекте SignPath).
+  Вход — zip от actions/upload-artifact с двумя установщиками из release.yml.
+  MSI подписывается вместе с исполняемым файлом внутри; у NSIS подписывается сам установщик.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <msi-file path="Planning Budget_${version}_x64_*.msi">
+      <pe-file path="planning-budget-app.exe" product-name="Planning Budget" product-version="${version}">
+        <authenticode-sign />
+      </pe-file>
+      <authenticode-sign />
+    </msi-file>
+    <pe-file path="Planning Budget_${version}_x64-setup.exe" product-name="Planning Budget" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use planning_budget_core::analytics::ChartSpec;
 use rusqlite::{Transaction, params};
 
@@ -193,7 +193,7 @@ impl Db {
         spec: &ChartSpec,
         w: u8,
         h: u8,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<ChartCard, StorageError> {
         check_size(w, h)?;
         let json = check_spec(spec)?;
@@ -234,7 +234,7 @@ impl Db {
         &mut self,
         id: i64,
         spec: &ChartSpec,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<ChartCard, StorageError> {
         let json = check_spec(spec)?;
         let tx = self.conn.transaction()?;
@@ -270,7 +270,7 @@ impl Db {
         &mut self,
         dashboard_id: i64,
         placements: &[CardPlacement],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StorageError> {
         let mut seen = BTreeSet::new();
         for p in placements {

@@ -17,7 +17,9 @@ use crate::state::AppState;
 fn changed(app: &AppHandle, dto: &DebtDto) {
     let months = service::touched_months(dto);
     data_changed(app, ChangeScope::Debts, months.clone());
-    data_changed(app, ChangeScope::Plan, months);
+    data_changed(app, ChangeScope::Plan, months.clone());
+    // Строки графика ведут плановые траты в статье долга: расходы перечитываются тоже.
+    data_changed(app, ChangeScope::Transactions, months);
 }
 
 #[tauri::command]

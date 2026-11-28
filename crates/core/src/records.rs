@@ -2,7 +2,7 @@
 //!
 //! Решения предметной области живут здесь; хранилище только вызывает их и пишет.
 
-use chrono::{Datelike as _, NaiveDate};
+use jiff::civil::Date;
 
 use crate::money::Money;
 use crate::period::YearMonth;
@@ -16,11 +16,26 @@ pub struct RecordError(pub &'static str);
 /// около `i64::MAX` ломали бы сложение в расчётах и выходили бы за 2^53 в UI.
 pub const MAX_AMOUNT_KOPECKS: i64 = 100_000_000_000_000;
 
+/// Календарная дата строго в виде `YYYY-MM-DD` — так её передаёт фронтенд и хранит база.
+/// Разбор `jiff` шире (дата со временем, смещением, `YYYYMMDD`) и молча отбросил бы лишнее.
+#[must_use]
+pub fn parse_date(s: &str) -> Option<Date> {
+    let plain = s.len() == 10
+        && s.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        });
+    if plain { s.parse().ok() } else { None }
+}
+
 /// Месяц календарной даты.
 ///
 /// # Errors
 /// `record.date_invalid`, если год вне диапазона `YearMonth`.
-pub fn month_of(date: NaiveDate) -> Result<YearMonth, RecordError> {
+pub fn month_of(date: Date) -> Result<YearMonth, RecordError> {
     let invalid = || RecordError("record.date_invalid");
     let year = u16::try_from(date.year()).map_err(|_| invalid())?;
     let month = u8::try_from(date.month()).map_err(|_| invalid())?;
@@ -33,8 +48,8 @@ pub fn month_of(date: NaiveDate) -> Result<YearMonth, RecordError> {
 /// `record.date_month_mismatch`, если дата не из `month`.
 pub fn period(
     month: YearMonth,
-    date: Option<NaiveDate>,
-) -> Result<(YearMonth, Option<NaiveDate>), RecordError> {
+    date: Option<Date>,
+) -> Result<(YearMonth, Option<Date>), RecordError> {
     if let Some(date) = date
         && month_of(date)? != month
     {
@@ -49,10 +64,10 @@ pub fn period(
 /// # Errors
 /// Как у [`period`].
 pub fn patched_period(
-    old: (YearMonth, Option<NaiveDate>),
+    old: (YearMonth, Option<Date>),
     month: Option<YearMonth>,
-    date: Option<Option<NaiveDate>>,
-) -> Result<(YearMonth, Option<NaiveDate>), RecordError> {
+    date: Option<Option<Date>>,
+) -> Result<(YearMonth, Option<Date>), RecordError> {
     let new_date = match date {
         Some(date) => date,
         None if month.is_some_and(|m| m != old.0) => None,
@@ -97,11 +112,30 @@ pub fn validate_title(title: &str) -> Result<&str, RecordError> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_a_plain_calendar_date_is_a_date() {
+        assert_eq!(
+            parse_date("2026-09-15"),
+            Some(jiff::civil::date(2026, 9, 15))
+        );
+        for bad in [
+            "2026-09-15T10:00",
+            "2026-09-15T23:30+03:00[Europe/Moscow]",
+            "20260915",
+            "2026-9-15",
+            "2026-02-30",
+            " 2026-09-15",
+            "",
+        ] {
+            assert_eq!(parse_date(bad), None, "{bad}");
+        }
+    }
+
     fn ym(s: &str) -> YearMonth {
         YearMonth::parse(s).unwrap()
     }
 
-    fn day(s: &str) -> NaiveDate {
+    fn day(s: &str) -> Date {
         s.parse().unwrap()
     }
 
@@ -116,7 +150,7 @@ mod tests {
 
     #[test]
     fn a_date_outside_the_supported_years_is_invalid() {
-        let before_year_zero = NaiveDate::from_ymd_opt(-1, 1, 1).unwrap();
+        let before_year_zero = jiff::civil::date(-1, 1, 1);
         assert_eq!(
             month_of(before_year_zero),
             Err(RecordError("record.date_invalid"))

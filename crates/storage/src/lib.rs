@@ -41,6 +41,7 @@ pub use transactions::{NewTransaction, TransactionPatch, TransactionRecord, Tran
 use std::path::Path;
 
 use data_encoding::HEXLOWER;
+use jiff::Timestamp;
 use rusqlite::{Connection, OpenFlags};
 use zeroize::Zeroizing;
 
@@ -100,9 +101,10 @@ impl StorageError {
     }
 }
 
-/// Метка времени для `created_at` / `updated_at`: RFC 3339, UTC.
-pub(crate) fn stamp(now: chrono::DateTime<chrono::Utc>) -> String {
-    now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+/// Метка времени для `created_at` / `updated_at` и времени копий: RFC 3339, UTC.
+pub fn stamp(now: Timestamp) -> String {
+    // Доли секунды отбрасываются: в базе метки с точностью до секунды.
+    now.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
 /// Открытая зашифрованная база.

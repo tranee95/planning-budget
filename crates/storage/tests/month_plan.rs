@@ -6,7 +6,7 @@
     reason = "тестовый файл: паника и есть провал теста"
 )]
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use planning_budget_core::calc::Ledger;
 use planning_budget_core::{
     BasisPoints, CategoryId, DebtPaymentStatus, IncomeStatus, Money, SavingsParams, TxId, TxStatus,
@@ -19,8 +19,8 @@ use tempfile::TempDir;
 
 const KEY: [u8; 32] = [9; 32];
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2026-10-01T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 fn ym(s: &str) -> YearMonth {
@@ -174,7 +174,6 @@ fn relock_after_unlock_takes_the_new_amounts() {
 fn lock_snapshots_savings_and_repayments() {
     let (_dir, mut db) = seeded();
     october(&mut db);
-    let clothes = cat(&db, "Одежда");
     let debt = db
         .debt_create(
             &NewDebt {
@@ -182,7 +181,7 @@ fn lock_snapshots_savings_and_repayments() {
                 amount: rub(10_000),
                 taken_month: ym("2026-09"),
                 taken_date: None,
-                category_id: Some(clothes),
+                category_id: None,
                 transaction_id: None,
                 comment: None,
                 schedule: vec![(ym("2026-10"), rub(10_000))],
@@ -413,8 +412,8 @@ fn wizard_with_bad_input_writes_nothing() {
     assert!(!db.plan_is_locked(ym("2026-10")).unwrap());
 }
 
-fn december() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 12, 15, 12, 0, 0).unwrap()
+fn december() -> Timestamp {
+    "2026-12-15T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 // ---- U-1: автоперенос плана на новый месяц ----
@@ -524,7 +523,7 @@ fn carry_forward_ignores_future_months_and_keeps_them_for_later() {
     );
     assert!(db.transactions_of_month(ym("2030-01")).unwrap().is_empty());
     // Когда месяц наступил, план переносится как обычно.
-    let later = Utc.with_ymd_and_hms(2030, 1, 5, 9, 0, 0).unwrap();
+    let later = "2030-01-05T09:00:00Z".parse::<Timestamp>().unwrap();
     assert_eq!(
         db.plan_carry_forward(ym("2030-01"), ym("2030-01"), later)
             .unwrap(),
@@ -633,7 +632,7 @@ fn carry_forward_uses_the_local_month_not_the_utc_one() {
     let (_dir, mut db) = seeded();
     october(&mut db);
     // 31 октября 17:00 UTC: в UTC+7 уже 1 ноября, поэтому ноябрь наступил и план переносится.
-    let utc = Utc.with_ymd_and_hms(2026, 10, 31, 17, 0, 0).unwrap();
+    let utc = "2026-10-31T17:00:00Z".parse::<Timestamp>().unwrap();
     assert_eq!(
         db.plan_carry_forward(ym("2026-11"), ym("2026-11"), utc)
             .unwrap(),

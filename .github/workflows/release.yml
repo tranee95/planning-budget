@@ -1,6 +1,12 @@
 name: release
 
 # Релиз по тегу vX.Y.Z: проверка версии, сборка установщиков под три ОС и публикация на странице релизов.
+# Windows собирается отдельно: установщики подписываются сертификатом через SignPath, и только потом
+# ключом обновлений, иначе подпись обновления не совпала бы с подписанным файлом.
+# Подпись SignPath включается переменной репозитория SIGNPATH_ORGANIZATION_ID; без неё Windows
+# публикуется без сертификата, как раньше.
+# Релиз создаётся черновиком и публикуется последней задачей, когда собраны все платформы:
+# до этого releases/latest продолжает указывать на прошлый релиз, и latest.json всегда полный.
 on:
   push:
     tags: ['v*']
@@ -14,9 +20,12 @@ env:
 jobs:
   version:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - name: Tag matches the package version
+        id: check
         shell: bash
         run: |
           tag="${GITHUB_REF_NAME#v}"
@@ -24,13 +33,14 @@ jobs:
           conf_version="$(grep -m1 '"version"' src-tauri/tauri.conf.json | sed -E 's/.*: "([^"]+)".*/\1/')"
           echo "tag=$tag cargo=$cargo_version tauri=$conf_version"
           [ "$tag" = "$cargo_version" ] && [ "$tag" = "$conf_version" ]
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: version
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +63,137 @@ jobs:
           includeUpdaterJson: true
           tagName: ${{ github.ref_name }}
           releaseName: Planning Budget ${{ github.ref_name }}
-          releaseBody: "Установщики для Windows, macOS и Linux приложены ниже. Установщики не подписаны: система покажет предупреждение о неизвестном издателе."
-          releaseDraft: false
+          # Окончательный текст пишет windows-publish, когда известно, подписан ли Windows.
+          releaseBody: Сборка релиза ещё идёт.
+          releaseDraft: true
           prerelease: false
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+      # Без createUpdaterArtifacts: подпись обновлений делается ниже, после подписи сертификатом.
+      - name: Build installers
+        run: pnpm tauri build --bundles msi,nsis
+      - name: Collect installers
+        shell: bash
+        run: |
+          mkdir dist
+          cp target/release/bundle/msi/*.msi target/release/bundle/nsis/*-setup.exe dist/
+          ls -l dist
+      - name: Upload unsigned installers
+        id: unsigned
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-unsigned
+          path: dist/*
+          if-no-files-found: error
+          overwrite: true # перезапуск после таймаута утверждения
+      # Запрос ждёт ручного утверждения в SignPath (правило SignPath Foundation для релизов).
+      - name: Sign installers with SignPath
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: dist-signed
+          parameters: |
+            version: ${{ toJSON(needs.version.outputs.version) }}
+      # Проверяем и сами установщики, и приложение внутри MSI (административная распаковка),
+      # и что подписал именно SignPath Foundation, а не тестовый сертификат.
+      - name: Verify signatures
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse dist
+          Move-Item dist-signed dist
+          $msi = Get-ChildItem dist -Filter *.msi
+          $extract = Join-Path $env:RUNNER_TEMP 'msi'
+          Start-Process msiexec -Wait -ArgumentList '/a', "`"$($msi.FullName)`"", '/qn', "TARGETDIR=`"$extract`""
+          $app = Get-ChildItem $extract -Recurse -Filter planning-budget-app.exe | Select-Object -First 1
+          if (-not $app) { Write-Error 'planning-budget-app.exe не найден в MSI'; exit 1 }
+          foreach ($file in @(Get-ChildItem dist -File) + $app) {
+            $sig = Get-AuthenticodeSignature $file.FullName
+            "{0}: {1} ({2})" -f $file.Name, $sig.Status, $sig.SignerCertificate.Subject
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') { exit 1 }
+          }
+      - name: Sign updates
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          for file in dist/*.msi dist/*-setup.exe; do
+            pnpm tauri signer sign --app-version "$VERSION" "$file"
+            test -s "$file.sig"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: dist/*
+          if-no-files-found: error
+          overwrite: true
+
+  # После всех платформ: tauri-action к этому времени создал черновик релиза и latest.json.
+  # Если упала любая сборка, релиз остаётся черновиком: перезапустить упавшие задачи (gh run rerun --failed).
+  windows-publish:
+    needs: [publish, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installers
+          path: dist
+      - name: Upload installers, update latest.json and publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          SIGNED: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          cd dist
+          # GitHub заменяет пробелы в именах файлов релиза точками; делаем это сами, чтобы знать адреса.
+          for file in *' '*; do
+            mv -n "$file" "${file// /.}"
+          done
+          msis=(*.msi); setups=(*-setup.exe)
+          [ "${#msis[@]}" -eq 1 ] && [ "${#setups[@]}" -eq 1 ] || { ls -l; echo "ожидался один MSI и один setup.exe"; exit 1; }
+          msi="${msis[0]}"; nsis="${setups[0]}"
+          gh release upload "$TAG" "$msi" "$msi.sig" "$nsis" "$nsis.sig" --clobber -R "$GITHUB_REPOSITORY"
+          gh release download "$TAG" -p latest.json -R "$GITHUB_REPOSITORY"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          jq --arg mu "$base/$msi" --arg ms "$(cat "$msi.sig")" \
+             --arg nu "$base/$nsis" --arg ns "$(cat "$nsis.sig")" \
+             '.platforms["windows-x86_64"] = {signature: $ms, url: $mu}
+              | .platforms["windows-x86_64-msi"] = {signature: $ms, url: $mu}
+              | .platforms["windows-x86_64-nsis"] = {signature: $ns, url: $nu}' \
+             latest.json > latest.next.json
+          mv latest.next.json latest.json
+          jq '.platforms | keys' latest.json
+          gh release upload "$TAG" latest.json --clobber -R "$GITHUB_REPOSITORY"
+          if [ "$SIGNED" = true ]; then
+            notes='Установщики для Windows, macOS и Linux приложены ниже. Установщики Windows подписаны сертификатом SignPath Foundation; установщики macOS и Linux не подписаны, система покажет предупреждение о неизвестном издателе.'
+          else
+            notes='Установщики для Windows, macOS и Linux приложены ниже. Установщики не подписаны: система покажет предупреждение о неизвестном издателе.'
+          fi
+          gh release edit "$TAG" --draft=false --latest --notes "$notes" -R "$GITHUB_REPOSITORY"

@@ -5,15 +5,15 @@
     reason = "тестовый файл: паника и есть провал теста"
 )]
 
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use planning_budget_core::{BasisPoints, CategoryId, CategoryKind, Money, YearMonth};
 use planning_budget_storage::{CategoryPatch, Db, NewCategory, StorageError};
 use tempfile::TempDir;
 
 const KEY: [u8; 32] = [5; 32];
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2026-10-01T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 fn ym(s: &str) -> YearMonth {

@@ -65,6 +65,9 @@ pub struct DebtDto {
     pub closed: bool,
     #[specta(type = specta_typescript::Number)]
     pub remaining: i64,
+    /// Внесено: сумма долга − остаток.
+    #[specta(type = specta_typescript::Number)]
+    pub paid: i64,
     /// Доля погашенного в базисных пунктах (10 000 = долг закрыт).
     pub paid_bp: i32,
     pub next_payment: Option<DebtPaymentDto>,

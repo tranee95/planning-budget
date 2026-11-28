@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use planning_budget_core::{CategoryKind, LegacyBook};
 use rusqlite::{OptionalExtension as _, params};
 
@@ -46,7 +46,7 @@ impl Db {
     pub fn import_legacy(
         &mut self,
         book: &LegacyBook,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<LegacyReport, StorageError> {
         let first_month = book
             .first_month()

@@ -328,7 +328,7 @@ impl<'a> Ledger<'a> {
             totals.borrowed = totals.borrowed.checked_add(debt.amount)?;
         }
         for payment in &data.debt_payments {
-            if payment.status == DebtPaymentStatus::Paid {
+            if payment.status == DebtPaymentStatus::Paid && !payment.as_expense {
                 let totals = months.entry(payment.month).or_default();
                 totals.repaid = totals.repaid.checked_add(payment.amount)?;
             }

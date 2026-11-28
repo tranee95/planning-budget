@@ -163,6 +163,7 @@ fn planned_spending_counts_and_free_can_be_negative() {
         .unwrap();
     assert_eq!(s.expenses, rub(1500));
     assert_eq!(s.free, rub(-500));
+    assert_eq!(s.remaining, rub(-500));
     assert_eq!(s.per_week, rub(-125));
     assert_eq!(s.by_status.planned, rub(1500));
 }
@@ -267,12 +268,12 @@ fn limit_follows_history_and_is_absent_before_first_entry() {
 }
 
 #[test]
-fn limit_levels_switch_at_90_and_100_percent() {
+fn limit_levels_warn_from_90_to_100_percent_and_turn_over_above() {
     let cases = [
         (899, LimitLevel::Ok),
         (900, LimitLevel::Warn),
         (999, LimitLevel::Warn),
-        (1000, LimitLevel::Over),
+        (1000, LimitLevel::Warn),
         (1001, LimitLevel::Over),
     ];
     for (fact_rub, expected) in cases {

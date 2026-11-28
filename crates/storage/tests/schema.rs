@@ -5,7 +5,7 @@
     reason = "тестовый файл: паника и есть провал теста"
 )]
 
-use chrono::{TimeZone, Utc};
+use jiff::Timestamp;
 use planning_budget_storage::Db;
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
@@ -29,8 +29,8 @@ fn latest_version() -> i64 {
 
 const NOW: &str = "2026-10-01T12:00:00Z";
 
-fn now() -> chrono::DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap()
+fn now() -> Timestamp {
+    "2026-10-01T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 fn open() -> (TempDir, Db) {

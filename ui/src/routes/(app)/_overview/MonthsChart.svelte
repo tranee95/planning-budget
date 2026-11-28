@@ -22,9 +22,13 @@
   const plotH = H - BOTTOM;
   const TICKS = 4;
 
+  /** От короткого к длинному: «как прошёл месяц» → год → вся история. */
   const ranges = $derived([
-    { value: 'year', label: String(year) },
+    { value: '1m', label: '1 мес' },
+    { value: '3m', label: '3 мес' },
+    { value: '6m', label: '6 мес' },
     { value: '12m', label: '12 мес' },
+    { value: 'year', label: String(year) },
     { value: 'all', label: 'Всё' }
   ] as const);
 
@@ -46,7 +50,8 @@
   const tickValue = $derived(top / TICKS);
 
   const slot = $derived(months.length === 0 ? 0 : (W - LEFT) / months.length);
-  const barW = $derived(Math.min(14, slot / 4));
+  /** Ширина столбца растёт на коротких периодах, но не шире 28 px: три столбца месяца читаются группой. */
+  const barW = $derived(Math.min(28, slot / 4));
   const y = (kopecks: number): number => plotH - (Math.max(kopecks, 0) / top) * plotH;
 
   const axisLabel = (kopecks: number): string => {
@@ -56,7 +61,13 @@
 </script>
 
 <Card title="Доходы, расходы и сбережения" formula={FORMULAS.monthsChart}>
-  {#snippet actions()}
+  <!-- Шесть периодов не помещаются в шапку карточки рядом с заголовком: отдельная строка с легендой. -->
+  <div class="toolbar">
+    <div class="legend">
+      {#each series as s (s.key)}
+        <span><i style:background={s.fill}></i>{s.name}</span>
+      {/each}
+    </div>
     <Segmented
       label="Период графика"
       options={ranges}
@@ -65,11 +76,6 @@
         onrange(value);
       }}
     />
-  {/snippet}
-  <div class="legend">
-    {#each series as s (s.key)}
-      <span><i style:background={s.fill}></i>{s.name}</span>
-    {/each}
   </div>
   {#if months.length === 0 || !hasData}
     <p class="empty">Данных за выбранный период нет.</p>
@@ -111,6 +117,18 @@
 </Card>
 
 <style>
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-3) var(--sp-4);
+  }
+  /* сегменты не переносятся внутри себя: ряд целиком уходит под легенду */
+  .toolbar :global([role='radiogroup']) {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
   .legend {
     display: flex;
     flex-wrap: wrap;

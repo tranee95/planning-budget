@@ -1,6 +1,7 @@
 //! Данные графиков поверх `core::analytics`.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use planning_budget_core::YearMonth;
 use planning_budget_core::analytics::{
     AnalyticsError, ChartData, ChartSpec, Context, Options, PeriodSpec, SpecError, Unit,
@@ -141,7 +142,7 @@ pub fn check(specs: &[ChartSpecDto]) -> Result<Vec<Option<String>>, AppError> {
 
 /// Считает график. Загружаются только месяцы периода (и предыдущего, если он нужен для
 /// сравнения); `all` читает всю историю.
-pub fn run(db: &Db, spec: &ChartSpecDto, today: NaiveDate) -> Result<ChartDataDto, AppError> {
+pub fn run(db: &Db, spec: &ChartSpecDto, today: Date) -> Result<ChartDataDto, AppError> {
     // Ошибку разбора описания отдаём как есть, с полем: `run_many` хранит только ключ причины.
     spec_from_dto(spec)?.validate().map_err(spec_error)?;
     let run = run_many(db, std::slice::from_ref(spec), today)?
@@ -180,7 +181,7 @@ const MAX_RUN_MANY: usize = 64;
 pub fn run_many(
     db: &Db,
     specs: &[ChartSpecDto],
-    today: NaiveDate,
+    today: Date,
 ) -> Result<Vec<ChartRunDto>, AppError> {
     if specs.len() > MAX_RUN_MANY {
         return Err(AppError::invalid_field("chart.too_many_specs", "specs"));
@@ -281,7 +282,7 @@ pub fn dashboard_create(db: &mut Db, name: &str) -> Result<DashboardDto, AppErro
     Ok(dashboard_dto(db.dashboard_create(name)?))
 }
 
-pub fn dashboard_create_default(db: &mut Db, now: DateTime<Utc>) -> Result<DashboardDto, AppError> {
+pub fn dashboard_create_default(db: &mut Db, now: Timestamp) -> Result<DashboardDto, AppError> {
     db.seed_standard_dashboard(now)?;
     db.dashboards()?
         .into_iter()
@@ -310,7 +311,7 @@ pub fn chart_create(
     spec: &ChartSpecDto,
     w: u8,
     h: u8,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<ChartCardDto, AppError> {
     card_dto(db.chart_create(dashboard_id, &spec_from_dto(spec)?, w, h, now)?)
 }
@@ -319,7 +320,7 @@ pub fn chart_update(
     db: &mut Db,
     id: i64,
     spec: &ChartSpecDto,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<ChartCardDto, AppError> {
     card_dto(db.chart_update(id, &spec_from_dto(spec)?, now)?)
 }
@@ -332,7 +333,7 @@ pub fn charts_layout_set(
     db: &mut Db,
     dashboard_id: i64,
     placements: &[CardPlacementDto],
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), AppError> {
     let placements: Vec<CardPlacement> = placements
         .iter()

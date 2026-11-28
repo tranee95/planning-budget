@@ -1,14 +1,16 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { Button, CorridorBar, EmptyState, Kpi, Skeleton } from '$lib/components';
+  import { Button, CorridorBar, EmptyState, Kpi, Skeleton, Tabs } from '$lib/components';
   import { FORMULAS } from '$lib/formulas';
   import { month } from '$lib/stores/month.svelte';
   import { onboarding } from '$lib/stores/onboarding.svelte';
+  import DebtsPanel from './_overview/DebtsPanel.svelte';
   import LimitsList from './_overview/LimitsList.svelte';
-  import PlanCard from './_overview/PlanCard.svelte';
   import MonthsChart from './_overview/MonthsChart.svelte';
-  import StatusStrip from './_overview/StatusStrip.svelte';
-  import { OverviewVm, setOverviewVm, type ChartRange } from './overview.svelte';
+  import PlanBar from './_overview/PlanBar.svelte';
+  import PlanStart from './_overview/PlanStart.svelte';
+  import PlanTab from './_overview/PlanTab.svelte';
+  import { OverviewVm, setOverviewVm, type ChartRange, type OverviewTab } from './overview.svelte';
 
   const vm = new OverviewVm();
   setOverviewVm(vm);
@@ -23,8 +25,15 @@
 
   onMount(() => vm.connect());
 
+  const tabs = [
+    { value: 'overview', label: 'Обзор' },
+    { value: 'plan', label: 'План на месяц' }
+  ] as const;
+
   const summary = $derived(vm.summary);
   const delta = $derived(vm.overview?.expensesDeltaPercent ?? null);
+  /** Пустой месяц: вместо полосы «Не распределено» — призыв составить план. */
+  const nothingYet = $derived(vm.plan !== null && vm.plan.balance === 'empty' && !vm.plan.locked);
 </script>
 
 <svelte:head>
@@ -50,37 +59,15 @@
       {#each [0, 1, 2, 3, 4] as i (i)}<Skeleton height="112px" />{/each}
     </div>
   {:else}
-    {#if vm.plan !== null}
-      <PlanCard
-        plan={vm.plan}
-        lines={vm.planLines}
-        busy={vm.planBusy}
-        canCopy={vm.canCopyPlan}
-        onlock={() => void vm.lockPlan()}
-        onunlock={() => void vm.unlockPlan()}
-        oncopy={() => void vm.copyPlan()}
-        onstart={() => {
-          onboarding.openWizard();
-        }}
-        month={month.current}
-        onrepay={(id: number, paid: boolean) => void vm.payRepayment(id, paid)}
-      />
-    {/if}
-
     <div class="kpis" class:quiet={vm.emptyMonth}>
       <div class="card">
-        <Kpi
-          label="Получено"
-          amount={summary.incomeReceived}
-          hint={vm.incomeHint}
-          formula={FORMULAS.incomeReceived}
-        />
+        <Kpi label="Доход" amount={summary.income} hint={vm.incomeHint} formula={FORMULAS.income} />
       </div>
       <div class="card">
         <Kpi label="Расходы" amount={summary.expenses} formula={FORMULAS.expenses}>
           {#if delta !== null}
             <span class="hint">
-              <span class="delta" class:good={delta <= 0}
+              <span class="delta {vm.expensesTone}"
                 >{delta > 0 ? '+' : delta < 0 ? '−' : ''}{Math.abs(delta)}%</span
               >
               к среднему за год
@@ -100,40 +87,84 @@
           <span class="hint">{vm.savingsHint}</span>
         </Kpi>
       </div>
-      <div class="card">
+      <div class="card" class:negative={summary.remaining < 0}>
         <Kpi
-          label="Свободный остаток"
-          amount={summary.free}
-          hint="после трат и сбережений, с учётом плана"
-          formula={FORMULAS.free}
-        >
-          <span class="hint actual">{vm.freeActualHint}</span>
-        </Kpi>
+          label="Остаток"
+          amount={summary.remaining}
+          hint={vm.remainingHint}
+          formula={FORMULAS.remaining}
+        />
       </div>
-      <div class="card">
+      <div class="card" class:negative={summary.perWeek < 0}>
         <Kpi
           label="На неделю"
           amount={summary.perWeek}
-          hint="остаток ÷ недели, с учётом плана"
+          hint={vm.perWeekHint}
           formula={FORMULAS.perWeek}
-        >
-          {#if vm.weeksHint !== null}<span class="hint">{vm.weeksHint}</span>{/if}
-        </Kpi>
+        />
       </div>
     </div>
 
-    <StatusStrip byStatus={summary.byStatus} />
+    {#if vm.plan !== null}
+      {#if nothingYet}
+        <PlanStart
+          month={month.current}
+          busy={vm.planBusy}
+          canCopy={vm.canCopyPlan}
+          oncopy={() => void vm.copyPlan()}
+          onstart={() => {
+            onboarding.openWizard();
+          }}
+        />
+      {:else}
+        <PlanBar
+          plan={vm.plan}
+          busy={vm.planBusy}
+          canCopy={vm.canCopyPlan}
+          onlock={() => void vm.lockPlan()}
+          onunlock={() => void vm.unlockPlan()}
+          oncopy={() => void vm.copyPlan()}
+        />
+      {/if}
+    {/if}
 
-    <div class="main">
-      <MonthsChart
-        months={vm.series}
-        range={vm.range}
-        year={vm.year?.year ?? Number(month.current.slice(0, 4))}
-        onrange={(range: ChartRange) => {
-          void vm.setRange(range);
-        }}
-      />
-      <LimitsList lines={vm.limitLines} />
+    <Tabs
+      {tabs}
+      value={vm.tab}
+      label="Разделы обзора"
+      idPrefix="overview"
+      onchange={(tab: OverviewTab) => {
+        vm.tab = tab;
+      }}
+    />
+
+    <div role="tabpanel" id="overview-panel" aria-labelledby="overview-tab-{vm.tab}" tabindex="-1">
+      {#if vm.tab === 'plan' && vm.plan !== null}
+        <PlanTab
+          plan={vm.plan}
+          lines={vm.planLines}
+          byStatus={summary.byStatus}
+          busy={vm.planBusy}
+          onrepay={(id: number, paid: boolean) => void vm.payRepayment(id, paid)}
+        />
+      {:else}
+        <div class="panel">
+          <div class="main">
+            <MonthsChart
+              months={vm.series}
+              range={vm.range}
+              year={vm.year?.year ?? Number(month.current.slice(0, 4))}
+              onrange={(range: ChartRange) => {
+                void vm.setRange(range);
+              }}
+            />
+            <LimitsList lines={vm.limitLines} />
+          </div>
+          {#if vm.debts.length > 0}
+            <DebtsPanel debts={vm.debts} />
+          {/if}
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -194,10 +225,23 @@
   }
   .delta {
     font-weight: var(--fw-semibold);
+  }
+  .delta.bad {
     color: var(--unpl);
   }
   .delta.good {
     color: var(--paid);
+  }
+  .delta.neutral {
+    color: var(--muted);
+  }
+  .negative :global(.value) {
+    color: var(--unpl);
+  }
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
   }
   .main {
     display: grid;

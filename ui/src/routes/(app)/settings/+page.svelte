@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
   import ChangePasswordForm from './_components/ChangePasswordForm.svelte';
   import AppearanceForm from './_components/AppearanceForm.svelte';
   import SavingsForm from './_components/SavingsForm.svelte';
@@ -25,31 +23,7 @@
 
   let current = $state<string>(SECTIONS[0].id);
 
-  // Подсвечивается раздел, который сейчас у верхнего края экрана.
-  onMount(() => {
-    const visible = new SvelteSet<string>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) visible.add(entry.target.id);
-          else visible.delete(entry.target.id);
-        }
-        const first = SECTIONS.find((s) => visible.has(s.id));
-        if (first !== undefined) current = first.id;
-      },
-      { rootMargin: '0px 0px -60% 0px' }
-    );
-    for (const section of SECTIONS) {
-      const el = document.getElementById(section.id);
-      if (el !== null) observer.observe(el);
-    }
-    return () => {
-      observer.disconnect();
-    };
-  });
-
-  function jump(id: string): void {
-    document.getElementById(id)?.scrollIntoView({ block: 'start' });
+  function select(id: string): void {
     current = id;
   }
 </script>
@@ -66,9 +40,9 @@
           <button
             type="button"
             class:on={current === section.id}
-            aria-current={current === section.id ? 'location' : undefined}
+            aria-current={current === section.id ? 'page' : undefined}
             onclick={() => {
-              jump(section.id);
+              select(section.id);
             }}>{section.label}</button
           >
         </li>
@@ -76,45 +50,59 @@
     </ul>
   </nav>
   <div class="sections">
-    <section class="card" aria-labelledby="appearance-title">
-      <h2 id="appearance-title">Вид</h2>
-      <AppearanceForm {vm} />
-    </section>
+    {#if current === 'appearance-title'}
+      <section class="card" aria-labelledby="appearance-title">
+        <h2 id="appearance-title">Вид</h2>
+        <AppearanceForm {vm} />
+      </section>
+    {/if}
 
-    <section class="card" aria-labelledby="savings-title">
-      <h2 id="savings-title">Сбережения</h2>
-      <SavingsForm />
-    </section>
+    {#if current === 'savings-title'}
+      <section class="card" aria-labelledby="savings-title">
+        <h2 id="savings-title">Сбережения</h2>
+        <SavingsForm />
+      </section>
+    {/if}
 
-    <section class="card" aria-labelledby="tags-title">
-      <h2 id="tags-title">Теги</h2>
-      <TagsForm />
-    </section>
+    {#if current === 'tags-title'}
+      <section class="card" aria-labelledby="tags-title">
+        <h2 id="tags-title">Теги</h2>
+        <TagsForm />
+      </section>
+    {/if}
 
-    <section class="card" aria-labelledby="security-title">
-      <h2 id="security-title">Безопасность</h2>
-      <p class="muted">
-        Защита не действует против вредоносных программ на разблокированном компьютере, перехвата
-        клавиатуры и принуждения.
-      </p>
-      <LockForm />
-      <ChangePasswordForm {vm} />
-    </section>
+    {#if current === 'security-title'}
+      <section class="card" aria-labelledby="security-title">
+        <h2 id="security-title">Безопасность</h2>
+        <p class="muted">
+          Защита не действует против вредоносных программ на разблокированном компьютере, перехвата
+          клавиатуры и принуждения.
+        </p>
+        <LockForm />
+        <ChangePasswordForm {vm} />
+      </section>
+    {/if}
 
-    <section class="card" aria-labelledby="vaults-title">
-      <h2 id="vaults-title">Хранилища</h2>
-      <VaultsForm />
-    </section>
+    {#if current === 'vaults-title'}
+      <section class="card" aria-labelledby="vaults-title">
+        <h2 id="vaults-title">Хранилища</h2>
+        <VaultsForm />
+      </section>
+    {/if}
 
-    <section class="card" aria-labelledby="backup-title">
-      <h2 id="backup-title">Резервные копии</h2>
-      <BackupForm />
-    </section>
+    {#if current === 'backup-title'}
+      <section class="card" aria-labelledby="backup-title">
+        <h2 id="backup-title">Резервные копии</h2>
+        <BackupForm />
+      </section>
+    {/if}
 
-    <section class="card danger" aria-labelledby="danger-title">
-      <h2 id="danger-title">Опасные действия</h2>
-      <RekeyForm {vm} />
-    </section>
+    {#if current === 'danger-title'}
+      <section class="card danger" aria-labelledby="danger-title">
+        <h2 id="danger-title">Опасные действия</h2>
+        <RekeyForm {vm} />
+      </section>
+    {/if}
   </div>
 </div>
 
@@ -130,7 +118,15 @@
       grid-template-columns: minmax(0, 1fr);
     }
     .toc {
-      display: none;
+      position: static;
+      overflow-x: auto;
+    }
+    .toc ul {
+      flex-direction: row;
+    }
+    .toc button {
+      width: auto;
+      white-space: nowrap;
     }
   }
   .toc {
@@ -173,9 +169,6 @@
     margin: 0 0 var(--sp-2);
     font-size: var(--fs-17);
     font-weight: var(--fw-semibold);
-  }
-  .card + .card {
-    margin-top: var(--sp-4);
   }
   .card {
     max-width: var(--content-narrow);

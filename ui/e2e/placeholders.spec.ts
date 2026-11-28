@@ -65,7 +65,9 @@ for (const width of [1024, 1440]) {
 
     test('настройки и правка строки таблицы', async ({ page }) => {
       await page.goto('/settings?vault=open');
-      await expectGood(page, 'настройки');
+      // текстовые поля настроек — в разделе «Сбережения»; остальные разделы без них или только с паролями
+      await page.getByRole('button', { name: 'Сбережения', exact: true }).click();
+      await expectGood(page, 'настройки: сбережения');
       await page.goto('/expenses?vault=open');
       const prev = page.getByRole('button', { name: /Предыдущий месяц/ });
       for (let i = 0; i < 12 && !(await page.getByText('Сентябрь 2026').isVisible()); i++) {

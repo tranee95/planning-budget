@@ -5,7 +5,6 @@
 use super::test_support::*;
 use super::{plan, records, savings, summary};
 use crate::dto::{TransactionInput, TxStatusDto};
-use chrono::NaiveDate;
 use planning_budget_core::TxId;
 
 #[test]
@@ -46,18 +45,13 @@ fn month_overview_carries_ready_percentages_for_the_ui() {
     );
 
     // До сентября в году меньше двух месяцев с данными — сравнивать не с чем.
-    let january = summary::month(
-        &db,
-        "2026-01",
-        NaiveDate::from_ymd_opt(2026, 1, 20).unwrap(),
-    )
-    .unwrap();
+    let january = summary::month(&db, "2026-01", jiff::civil::date(2026, 1, 20)).unwrap();
     assert_eq!(january.expenses_delta_percent, None);
 }
 
 #[test]
 fn month_series_covers_year_last_twelve_and_only_months_with_data() {
-    use crate::dto::SeriesRangeDto::{All, Last12, Year};
+    use crate::dto::SeriesRangeDto::{All, Last1, Last3, Last6, Last12, Year};
     let (_dir, db) = seeded();
     let months = |range| {
         summary::series(&db, "2026-09", range)
@@ -80,6 +74,22 @@ fn month_series_covers_year_last_twelve_and_only_months_with_data() {
         (Some("2025-10"), Some("2026-09"))
     );
     assert_eq!(last12.len(), 12);
+    // Короткие периоды заканчиваются выбранным месяцем.
+    for (range, first, len) in [
+        (Last1, "2026-09", 1),
+        (Last3, "2026-07", 3),
+        (Last6, "2026-04", 6),
+    ] {
+        let ms = months(range);
+        assert_eq!(
+            (
+                ms.first().map(String::as_str),
+                ms.last().map(String::as_str),
+                ms.len()
+            ),
+            (Some(first), Some("2026-09"), len)
+        );
+    }
     // Данные есть только с января по сентябрь 2026: пустые месяцы в «Всё» не попадают.
     let all = months(All);
     assert_eq!(all.len(), 9);
@@ -98,7 +108,7 @@ fn year_summary_matches_golden_and_ignores_future_months() {
     assert_eq!(year.balance.buffer, 2_538_889);
     assert_eq!(year.categories.len(), 17);
 
-    let early = summary::year(&db, 2026, NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()).unwrap();
+    let early = summary::year(&db, 2026, jiff::civil::date(2026, 3, 1)).unwrap();
     assert_eq!(early.months_with_data, 3);
     assert!(early.income < year.income);
 }

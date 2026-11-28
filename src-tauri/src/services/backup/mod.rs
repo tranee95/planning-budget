@@ -9,8 +9,10 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
-use planning_budget_storage::Db;
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use planning_budget_storage::{Db, stamp};
 use planning_budget_vault::{VaultStore, new_vault_id};
 use secrecy::SecretString;
 
@@ -51,17 +53,22 @@ fn prefix(id: &str) -> String {
     }
 }
 
-fn parse_name(name: &str, prefix: &str) -> Option<NaiveDateTime> {
+/// Время копии из имени файла (UTC).
+fn parse_name(name: &str, prefix: &str) -> Option<Timestamp> {
     let stem = name.strip_suffix(&format!(".{EXT}"))?;
-    let stamp = stem.strip_prefix(prefix)?.strip_prefix('-')?;
-    NaiveDateTime::parse_from_str(stamp, STAMP).ok()
+    let when = stem.strip_prefix(prefix)?.strip_prefix('-')?;
+    jiff::civil::DateTime::strptime(STAMP, when)
+        .ok()?
+        .to_zoned_datetime(TimeZone::UTC)
+        .ok()
+        .map(|at| at.timestamp())
 }
 
 fn active_id(state: &AppState) -> String {
     workspace::load(&state.paths().workspace()).active
 }
 
-fn items_in(dir: &Path, prefix: &str) -> Vec<(NaiveDateTime, BackupItemDto)> {
+fn items_in(dir: &Path, prefix: &str) -> Vec<(Timestamp, BackupItemDto)> {
     let Ok(read) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -75,9 +82,7 @@ fn items_in(dir: &Path, prefix: &str) -> Vec<(NaiveDateTime, BackupItemDto)> {
                 at,
                 BackupItemDto {
                     file_name: name,
-                    created_at: at
-                        .and_utc()
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    created_at: stamp(at),
                     size_bytes: i64::try_from(size).unwrap_or(i64::MAX),
                 },
             ))
@@ -134,12 +139,12 @@ pub fn reset_dir(state: &AppState) -> Result<(), AppError> {
 ///
 /// # Errors
 /// `Locked`, `Io` при записи, ошибка базы.
-pub fn create(state: &AppState, now: DateTime<Utc>) -> Result<BackupItemDto, AppError> {
+pub fn create(state: &AppState, now: Timestamp) -> Result<BackupItemDto, AppError> {
     let (dir, _) = dir(state);
     fs::create_dir_all(&dir).map_err(|_| io("backup_dir"))?;
     let id = active_id(state);
     let prefix = prefix(&id);
-    let name = format!("{prefix}-{}.{EXT}", now.format(STAMP));
+    let name = format!("{prefix}-{}.{EXT}", now.strftime(STAMP));
     let dest = dir.join(&name);
     if dest.exists() {
         return Err(AppError::Conflict {
@@ -147,10 +152,7 @@ pub fn create(state: &AppState, now: DateTime<Utc>) -> Result<BackupItemDto, App
         });
     }
     let vault_dir = state.paths().active_dir();
-    let manifest = format::Manifest::new(
-        id.clone(),
-        now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-    );
+    let manifest = format::Manifest::new(id.clone(), stamp(now));
     {
         // Сначала сейф, потом база: тот же порядок, что у остальных операций над ключами.
         let _vault = state.vault();
@@ -164,7 +166,7 @@ pub fn create(state: &AppState, now: DateTime<Utc>) -> Result<BackupItemDto, App
     let size = fs::metadata(&dest).map_or(0, |m| m.len());
     Ok(BackupItemDto {
         file_name: name,
-        created_at: now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        created_at: stamp(now),
         size_bytes: i64::try_from(size).unwrap_or(i64::MAX),
     })
 }
@@ -180,13 +182,13 @@ fn rotate(dir: &Path, prefix: &str) {
 /// Пора ли создавать автоматическую копию: прошло не меньше `interval_days` календарных дней
 /// (по дате UTC в имени файла) с последней копии этого хранилища или копий ещё нет.
 #[must_use]
-pub fn is_due(last: Option<NaiveDate>, today: NaiveDate, interval_days: u8) -> bool {
-    last.is_none_or(|last| (today - last).num_days() >= i64::from(interval_days.max(1)))
+pub fn is_due(last: Option<Date>, today: Date, interval_days: u8) -> bool {
+    last.is_none_or(|last| (today - last).get_days() >= i32::from(interval_days.max(1)))
 }
 
 /// Автоматическая копия после входа: по расписанию из настроек хранилища. Сбой копии не мешает
 /// работе: в журнал идёт только факт.
-pub fn run_auto(state: &AppState, now: DateTime<Utc>) {
+pub fn run_auto(state: &AppState, now: Timestamp) {
     let schedule = state.with_session_sync(|db| crate::services::settings::backup_schedule(db));
     let Ok((true, interval_days)) = schedule else {
         return;
@@ -194,8 +196,12 @@ pub fn run_auto(state: &AppState, now: DateTime<Utc>) {
     let (dir, _) = dir(state);
     let last = items_in(&dir, &prefix(&active_id(state)))
         .first()
-        .map(|(at, _)| at.date());
-    if !is_due(last, now.date_naive(), interval_days) {
+        .map(|(at, _)| at.to_zoned_datetime(TimeZone::UTC).date());
+    if !is_due(
+        last,
+        now.to_zoned_datetime(TimeZone::UTC).date(),
+        interval_days,
+    ) {
         return;
     }
     if create(state, now).is_err() {
@@ -225,7 +231,7 @@ pub fn import_named(
     file_name: &str,
     password: &SecretString,
     label: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), AppError> {
     if !is_plain_name(file_name) {
         return Err(AppError::invalid_field("backup_name_invalid", "fileName"));
@@ -245,7 +251,7 @@ pub fn import(
     src: &Path,
     password: &SecretString,
     label: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), AppError> {
     let label = clean_label(label)?;
     let id = new_vault_id().map_err(|e| AppError::internal("vault id", &e))?;
@@ -266,7 +272,7 @@ fn import_into(
     tmp: &Path,
     id: &str,
     label: String,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(), AppError> {
     format::extract(src, tmp)?;
     let copy = VaultStore::new(tmp.to_path_buf());

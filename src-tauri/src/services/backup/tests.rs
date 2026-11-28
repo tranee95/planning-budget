@@ -1,4 +1,4 @@
-use chrono::{Duration, TimeZone};
+use jiff::{SignedDuration, Timestamp};
 use planning_budget_vault::KdfParams;
 use tempfile::TempDir;
 
@@ -17,8 +17,8 @@ fn pw(s: &str) -> SecretString {
     SecretString::from(s)
 }
 
-fn t0() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 11, 1, 12, 0, 0).unwrap()
+fn t0() -> Timestamp {
+    "2026-11-01T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 fn open_vault() -> (TempDir, AppState) {
@@ -47,6 +47,7 @@ fn a_backup_opens_as_a_new_vault_and_leaves_the_original_alone() {
     let original = state.paths().active_dir();
     let made = create(&state, t0()).unwrap();
     assert!(made.file_name.starts_with("main-20261101-120000"));
+    assert_eq!(made.created_at, "2026-11-01T12:00:00Z");
 
     import_named(&state, &made.file_name, &pw(PASSWORD), "Из копии", t0()).unwrap();
     assert!(!state.is_unlocked(), "import locks the session");
@@ -101,11 +102,13 @@ fn the_backup_file_holds_no_plain_data() {
 fn rotation_keeps_the_last_seven_of_this_vault_only() {
     let (_dir, state) = open_vault();
     for day in 0..9 {
-        create(&state, t0() + Duration::days(day)).unwrap();
+        create(&state, t0() + SignedDuration::from_hours(24 * day)).unwrap();
     }
     let shown = status(&state);
     assert_eq!(shown.items.len(), KEEP);
     assert!(shown.items[0].file_name.contains("20261109"));
+    // Время копии из имени файла — RFC 3339 в UTC с точностью до секунды.
+    assert_eq!(shown.items[0].created_at, "2026-11-09T12:00:00Z");
     assert!(shown.dir_is_default);
 
     // Копии другого хранилища в той же папке ротация не трогает.
@@ -119,7 +122,7 @@ fn rotation_keeps_the_last_seven_of_this_vault_only() {
 
 #[test]
 fn schedule_decides_when_an_automatic_copy_is_due() {
-    let day = |d| NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
+    let day = |d| jiff::civil::date(2026, 11, d);
     assert!(is_due(None, day(10), 7));
     assert!(!is_due(Some(day(10)), day(10), 1), "same day");
     assert!(is_due(Some(day(10)), day(11), 1));
@@ -159,9 +162,9 @@ fn auto_backup_follows_the_enable_flag_and_the_interval() {
         })
         .unwrap();
     run_auto(&state, t0());
-    run_auto(&state, t0() + Duration::days(3));
+    run_auto(&state, t0() + SignedDuration::from_hours(24 * 3));
     assert_eq!(status(&state).items.len(), 1, "inside the interval");
-    run_auto(&state, t0() + Duration::days(7));
+    run_auto(&state, t0() + SignedDuration::from_hours(24 * 7));
     assert_eq!(status(&state).items.len(), 2);
 }
 

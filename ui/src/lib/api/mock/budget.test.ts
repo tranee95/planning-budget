@@ -1,16 +1,15 @@
 import { beforeEach, expect, test } from 'vitest';
-import { budgetHandlers, resetMockBudget, setMockToday } from './budget';
+import { budgetHandlers, resetMockBudget } from './budget';
 
 beforeEach(() => {
   resetMockBudget();
-  // «Сегодня» вне проверяемых месяцев: «На неделю» не зависит от даты запуска тестов.
-  setMockToday(new Date(2026, 9, 15));
 });
 
 // Формулы мока повторяют core: сверка с границами из Rust.
-test('сводка месяца: «в неделю» делится свободное на weeksPerMonth, коридор и добавки целочисленные', () => {
+test('сводка месяца: «на неделю» — остаток ÷ weeksPerMonth, коридор и добавки целочисленные', () => {
   const { summary } = budgetHandlers.summary_month({ month: '2026-09' });
-  expect(summary.perWeek).toBe(Math.round(summary.free / 4));
+  expect(summary.remaining).toBe(summary.income - summary.expenses - summary.savings);
+  expect(summary.perWeek).toBe(Math.round(summary.remaining / 4));
   const needed = Math.ceil((summary.income * 1300) / 10_000) - summary.savings;
   expect(summary.topUpToMin).toBe(Math.max(0, needed));
   const empty = budgetHandlers.summary_month({ month: '2030-01' }).summary;
@@ -18,18 +17,12 @@ test('сводка месяца: «в неделю» делится свобод
   expect(empty.topUpToNorm).toBe(0);
 });
 
-test('уровень лимита: меньше 90 % — ok, от 90 % — warn, от 100 % — over, нулевой факт — ok', () => {
+test('уровень лимита: меньше 90 % — ok, от 90 % до 100 % включительно — warn, выше 100 % — over, нулевой факт — ok', () => {
   const { limits } = budgetHandlers.summary_month({ month: '2026-09' });
   for (const r of limits) {
     if (r.limit === null || r.level === null) continue;
     const expected =
-      r.fact === 0
-        ? 'ok'
-        : r.fact >= r.limit
-          ? 'over'
-          : r.fact * 100 < r.limit * 90
-            ? 'ok'
-            : 'warn';
+      r.fact === 0 ? 'ok' : r.fact > r.limit ? 'over' : r.fact * 100 < r.limit * 90 ? 'ok' : 'warn';
     expect(r.level).toBe(expected);
   }
 });
@@ -54,19 +47,22 @@ test('автоперенос плана: месяц с записями и ме�
   expect(budgetHandlers.plan_carry_forward({ month: '2000-01' })).toBe(0);
 });
 
-test('«На неделю» в текущем месяце: остаток ÷ оставшиеся недели, в прошлом — ÷ 4', () => {
-  // Сентябрь, 30 дней; сегодня 15-е: осталось 16 дней = 16/7 недели.
-  setMockToday(new Date(2026, 8, 15));
-  const sep = budgetHandlers.summary_month({ month: '2026-09' }).summary;
-  expect(sep.weeksLeft).toBeCloseTo(16 / 7, 9);
-  expect(sep.perWeek).toBe(Math.round((sep.free * 7) / 16));
-  const aug = budgetHandlers.summary_month({ month: '2026-08' }).summary;
-  expect(aug.weeksLeft).toBeNull();
-  expect(aug.perWeek).toBe(Math.round(aug.free / 4));
-  // Последний день месяца: один день, остаток × 7.
-  setMockToday(new Date(2026, 8, 30));
-  const last = budgetHandlers.summary_month({ month: '2026-09' }).summary;
-  expect(last.perWeek).toBe(last.free * 7);
+test('ряд графика: 1, 3 и 6 месяцев заканчиваются выбранным', () => {
+  for (const [range, len] of [
+    ['1m', 1],
+    ['3m', 3],
+    ['6m', 6]
+  ] as const) {
+    const months = budgetHandlers.summary_series({ month: '2026-09', range });
+    expect(months.length).toBe(len);
+    expect(months.at(-1)?.month).toBe('2026-09');
+  }
+});
+
+test('строка плана: «Разница» — факт без плановых записей минус план', () => {
+  for (const r of budgetHandlers.plan_month({ month: '2026-09' }).rows) {
+    expect(r.actualDeviation).toBe(r.actual - r.plan);
+  }
 });
 
 test('«Свободный остаток по факту»: без записей со статусом «План»', () => {

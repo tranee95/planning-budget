@@ -12,6 +12,7 @@ import Modal from './Modal.svelte';
 import MoneyInput from './MoneyInput.svelte';
 import Segmented from './Segmented.svelte';
 import Select from './Select.svelte';
+import Tabs from './Tabs.svelte';
 import StatusDot from './StatusDot.svelte';
 import type { Column } from './table';
 
@@ -486,4 +487,22 @@ test('DateField: Backspace стирает и точку маски, неполн
   expect(input).toHaveValue('05.09.');
   expect(valid).toBe(false);
   expect(value).toBe('');
+});
+
+test('Tabs с idPrefix связывает вкладку с панелью (WAI-ARIA tabs)', () => {
+  render(Tabs, {
+    props: {
+      tabs: [
+        { value: 'a', label: 'Первая' },
+        { value: 'b', label: 'Вторая' }
+      ],
+      value: 'a',
+      label: 'Разделы',
+      idPrefix: 'demo',
+      onchange: () => undefined
+    }
+  });
+  const first = screen.getByRole('tab', { name: 'Первая' });
+  expect(first.id).toBe('demo-tab-a');
+  expect(first.getAttribute('aria-controls')).toBe('demo-panel');
 });

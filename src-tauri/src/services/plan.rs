@@ -1,6 +1,6 @@
 //! План месяца поверх `core::calc` и хранилища.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use planning_budget_core::calc::Ledger;
 use planning_budget_core::{
     BasisPoints, CategoryId, CategoryKind, Income, IncomeId, IncomeStatus, Money, SavingsRateEntry,
@@ -18,7 +18,7 @@ fn load(db: &Db, month: YearMonth) -> Result<MonthPlanDto, AppError> {
     plan_of(db, &data, month)
 }
 
-/// План месяца по набору данных: погашения долгов добавляются из хранилища.
+/// План месяца по набору данных: погашения долгов вне трат добавляются из хранилища.
 fn plan_of(
     db: &Db,
     data: &planning_budget_core::DataSet,
@@ -27,7 +27,12 @@ fn plan_of(
     let plan = Ledger::new(data)?.month_plan(month)?;
     let mut dto = MonthPlanDto::from(&plan);
     for debt in db.debts(true)? {
-        for payment in debt.payments.iter().filter(|p| p.month == month) {
+        // Платежи с тратой лежат в своей статье плана и в этот список не входят.
+        for payment in debt
+            .payments
+            .iter()
+            .filter(|p| p.month == month && p.transaction_id.is_none())
+        {
             dto.repayments.push(PlanRepaymentDto {
                 payment_id: payment.id,
                 debt_id: debt.id.0,
@@ -46,7 +51,7 @@ pub fn month(db: &Db, month: &str) -> Result<MonthPlanDto, AppError> {
 }
 
 /// «План готов»: фиксирует плановые суммы месяца.
-pub fn lock(db: &mut Db, month: &str, now: DateTime<Utc>) -> Result<MonthPlanDto, AppError> {
+pub fn lock(db: &mut Db, month: &str, now: Timestamp) -> Result<MonthPlanDto, AppError> {
     let month = parse_month(month, "month")?;
     db.plan_lock(month, now)?;
     load(db, month)
@@ -63,7 +68,7 @@ pub fn unlock(db: &mut Db, month: &str) -> Result<MonthPlanDto, AppError> {
 pub fn copy_from_previous(
     db: &mut Db,
     month: &str,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<MonthPlanDto, AppError> {
     let to = parse_month(month, "month")?;
     let from = to
@@ -182,7 +187,7 @@ pub fn wizard_apply(
     db: &mut Db,
     month: &str,
     input: &PlanWizardInputDto,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<MonthPlanDto, AppError> {
     let month = parse_month(month, "month")?;
     db.plan_wizard_apply(month, &wizard_input(input), now)?;

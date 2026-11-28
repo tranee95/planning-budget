@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use planning_budget_core::{CategoryId, Money, TagId, TxId, TxStatus, YearMonth};
 use rusqlite::{Row, Transaction, TransactionBehavior, params};
 
@@ -19,7 +20,7 @@ const SELECT_TX: &str = "SELECT id, month, date, category_id, title, amount, sta
 pub struct TransactionRecord {
     pub id: TxId,
     pub month: YearMonth,
-    pub date: Option<NaiveDate>,
+    pub date: Option<Date>,
     pub category_id: CategoryId,
     pub title: String,
     pub amount: Money,
@@ -34,7 +35,7 @@ pub struct TransactionRecord {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct NewTransaction {
     pub month: YearMonth,
-    pub date: Option<NaiveDate>,
+    pub date: Option<Date>,
     pub category_id: CategoryId,
     pub title: String,
     pub amount: Money,
@@ -47,7 +48,7 @@ pub struct NewTransaction {
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct TransactionPatch {
     pub month: Option<YearMonth>,
-    pub date: Option<Option<NaiveDate>>,
+    pub date: Option<Option<Date>>,
     pub category_id: Option<CategoryId>,
     pub title: Option<String>,
     pub amount: Option<Money>,
@@ -173,7 +174,7 @@ impl Db {
     pub fn transaction_create(
         &mut self,
         input: &NewTransaction,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<TransactionRecord, StorageError> {
         validate_amount(input.amount)?;
         let title = validate_title(&input.title)?;
@@ -232,7 +233,7 @@ impl Db {
         &mut self,
         id: TxId,
         patch: &TransactionPatch,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<TransactionUpdate, StorageError> {
         // Чтение прежнего состояния, проверки и запись — в одной транзакции (BEGIN IMMEDIATE).
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
@@ -255,6 +256,12 @@ impl Db {
             .clone()
             .unwrap_or_else(|| previous.comment.clone());
         let status = patch.status.unwrap_or(previous.status);
+        crate::debts::check_payment_expense_edit(
+            &tx,
+            id,
+            month != previous.month || amount != previous.amount,
+            status,
+        )?;
         // Перенос в другой блок ставит запись в его конец.
         let moved = month != previous.month || category_id != previous.category_id;
         let sort_key: i64 = if moved {
@@ -286,6 +293,9 @@ impl Db {
                 month != previous.month
             ],
         )?;
+        if status != previous.status {
+            crate::debts::sync_payment_from_expense(&tx, id, status, date, now)?;
+        }
         tx.commit()?;
         // Теги правка не трогает; `planned_amount` в запись не входит.
         let current = TransactionRecord {
@@ -308,7 +318,7 @@ impl Db {
     ///
     /// # Errors
     /// `NotFound`, если траты нет или она уже удалена.
-    pub fn transaction_delete(&mut self, id: TxId, now: DateTime<Utc>) -> Result<(), StorageError> {
+    pub fn transaction_delete(&mut self, id: TxId, now: Timestamp) -> Result<(), StorageError> {
         self.soft_delete("transactions", id.0, now)
     }
 
@@ -320,7 +330,7 @@ impl Db {
     pub fn transaction_restore(
         &mut self,
         id: TxId,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<TransactionRecord, StorageError> {
         self.restore("transactions", id.0, now)?;
         self.transaction(id)
@@ -374,7 +384,7 @@ impl Db {
         &mut self,
         table: &'static str,
         id: i64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StorageError> {
         let stamp = stamp(now);
         let changed = self.conn.execute(
@@ -391,7 +401,7 @@ impl Db {
         &mut self,
         table: &'static str,
         id: i64,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StorageError> {
         let changed = self
             .conn

@@ -121,6 +121,14 @@ test('afterReset: хранилища нет, код и задержка сбро
   expect(session.retryUntil).toBe(0);
 });
 
+test('create: настройки перечитываются — новое хранилище начинается со знакомства (#343)', async () => {
+  handlers.vault_reset();
+  const load = vi.spyOn(prefs, 'load').mockResolvedValue();
+  await session.create('correct horse battery');
+  expect(load).toHaveBeenCalledTimes(1);
+  load.mockRestore();
+});
+
 test('afterReset: настройки перечитываются, чтобы вернувшееся знакомство показалось', () => {
   const load = vi.spyOn(prefs, 'load').mockResolvedValue();
   session.afterReset();

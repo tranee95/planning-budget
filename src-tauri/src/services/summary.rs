@@ -1,10 +1,10 @@
 //! Сводки месяца и года поверх `core::calc`.
 
-use chrono::{Datelike, NaiveDate};
+use jiff::civil::Date;
+use planning_budget_core::YearMonth;
 use planning_budget_core::calc::{
     Ledger, SeriesRange, overview_last_month, series_bounds, series_keeps,
 };
-use planning_budget_core::{CalendarDay, YearMonth};
 use planning_budget_storage::Db;
 
 use super::{month_of, parse_month};
@@ -17,13 +17,13 @@ use crate::dto::{
 /// «Обзор» месяца: сводка и лимиты по категориям. Данные читаются с января года месяца:
 /// от них зависит накопительный остаток. Для отклонения расходов от среднего за год читаются
 /// и месяцы до `today` того же года (годовое среднее считается по месяцам не позже текущего).
-pub fn month(db: &Db, month: &str, today: NaiveDate) -> Result<MonthOverviewDto, AppError> {
+pub fn month(db: &Db, month: &str, today: Date) -> Result<MonthOverviewDto, AppError> {
     let month = parse_month(month, "month")?;
     let current = month_of(today)?;
     let last = overview_last_month(month, current)?;
     let data = db.dataset(YearMonth::first_of_year(month.year())?, last)?;
     let ledger = Ledger::new(&data)?;
-    let summary = ledger.month_summary_at(month, calendar_day(today)?)?;
+    let summary = ledger.month_summary(month)?;
     let limits = ledger.month_limits(month)?;
     let expenses_delta_percent = ledger
         .year_summary(month.year(), current)?
@@ -40,14 +40,6 @@ pub fn month(db: &Db, month: &str, today: NaiveDate) -> Result<MonthOverviewDto,
     })
 }
 
-/// «Сегодня» для расчёта «На неделю».
-fn calendar_day(today: NaiveDate) -> Result<CalendarDay, AppError> {
-    let day =
-        u8::try_from(today.day()).map_err(|_| AppError::invalid_field("date_invalid", "date"))?;
-    CalendarDay::new(month_of(today)?, day)
-        .map_err(|_| AppError::invalid_field("date_invalid", "date"))
-}
-
 /// Ряд месяцев для графика «Обзора». Накопительные значения каждого
 /// месяца считаются с января его года, поэтому данные читаются с января первого года ряда.
 pub fn series(
@@ -58,6 +50,9 @@ pub fn series(
     let month = parse_month(month, "month")?;
     let range = match range {
         SeriesRangeDto::Year => SeriesRange::Year,
+        SeriesRangeDto::Last1 => SeriesRange::Last1,
+        SeriesRangeDto::Last3 => SeriesRange::Last3,
+        SeriesRangeDto::Last6 => SeriesRange::Last6,
         SeriesRangeDto::Last12 => SeriesRange::Last12,
         SeriesRangeDto::All => SeriesRange::All,
     };
@@ -76,7 +71,7 @@ pub fn series(
 
 /// Все строки листа «Сводка» за год. `today` определяет «текущий месяц»: будущие месяцы не
 /// входят в итоги и средние, а лимиты в годовых сравнениях берутся на этот месяц.
-pub fn year(db: &Db, year: u16, today: NaiveDate) -> Result<YearSummaryDto, AppError> {
+pub fn year(db: &Db, year: u16, today: Date) -> Result<YearSummaryDto, AppError> {
     let current = month_of(today)?;
     let first = YearMonth::first_of_year(year)?;
     let last = YearMonth::new(year, 12)?;

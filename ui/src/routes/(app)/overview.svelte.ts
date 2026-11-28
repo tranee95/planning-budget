@@ -1,6 +1,7 @@
 import { getContext, setContext } from 'svelte';
 import {
   type CategoryDto,
+  type DebtDto,
   type LimitRowDto,
   type MonthOverviewDto,
   type MonthPlanDto,
@@ -19,7 +20,7 @@ import {
   formatPercent,
   formatMonthLower,
   formatPercentWhole,
-  formatWeeks,
+  pluralRu,
   today
 } from '$lib/format';
 import { errorText } from '$lib/i18n/errors';
@@ -30,7 +31,13 @@ export type ChartRange = SeriesRangeDto;
 
 export type LimitLine = { category: CategoryDto; row: LimitRowDto };
 
-export type PlanLine = { category: CategoryDto; row: PlanRowDto };
+/** Строка вкладки «План на месяц»: план и факт статьи и её лимит (если задан). */
+export type PlanLine = { category: CategoryDto; row: PlanRowDto; limit: LimitRowDto | null };
+
+export type OverviewTab = 'overview' | 'plan';
+
+/** Изменение расходов к среднему меньше этого порога, в процентах, — шум: показывается нейтрально. */
+export const EXPENSES_DELTA_TOLERANCE = 5;
 
 /** ViewModel экрана «Обзор»: сводка месяца, лимиты и ряд для графика. Суммы считает Rust. */
 export class OverviewVm {
@@ -42,6 +49,9 @@ export class OverviewVm {
   /** План месяца: «Не распределено», план → факт (все числа из Rust). */
   plan = $state.raw<MonthPlanDto | null>(null);
   planBusy = $state(false);
+  /** Открытые долги для блока «Долги»; закрытые на Обзоре не показываются. */
+  debts = $state.raw<DebtDto[]>([]);
+  tab = $state<OverviewTab>('overview');
   range = $state<ChartRange>('year');
   loading = $state(false);
   error = $state<string | null>(null);
@@ -71,12 +81,16 @@ export class OverviewVm {
 
   overCount = $derived(this.overview?.overCount ?? 0);
 
-  /** Строки «план → факт»: статьи, у которых есть план или факт. */
+  /** Строки «план → факт»: статьи, у которых есть план или факт, с лимитом статьи. */
   planLines = $derived.by<PlanLine[]>(() => {
+    const limits = this.overview?.limits ?? [];
     const lines: PlanLine[] = [];
     for (const row of this.plan?.rows ?? []) {
       const category = categories.byId.get(row.categoryId);
-      if (category && (row.plan !== 0 || row.fact !== 0)) lines.push({ category, row });
+      if (category && (row.plan !== 0 || row.fact !== 0)) {
+        const limit = limits.find((l) => l.categoryId === row.categoryId);
+        lines.push({ category, row, limit: limit?.limit == null ? null : limit });
+      }
     }
     return lines;
   });
@@ -84,9 +98,9 @@ export class OverviewVm {
   /** «Скопировать план из прошлого месяца» предлагается, пока плановых трат нет. */
   canCopyPlan = $derived(this.plan !== null && !this.plan.locked && this.plan.planExpenses === 0);
 
-  /** Траты, которые уже выше плана (не сбережения): «+4 800 ₽» против плана у категории. */
+  /** Траты, где фактически потрачено больше плана (не сбережения): то же, что красная «Разница». */
   overPlanCount = $derived(
-    this.planLines.filter((l) => l.category.kind !== 'savings' && l.row.deviation > 0).length
+    this.planLines.filter((l) => l.category.kind !== 'savings' && l.row.actualDeviation > 0).length
   );
 
   /** В месяце нет ни плана, ни фактов, ни дохода: говорить про лимиты рано. */
@@ -103,7 +117,7 @@ export class OverviewVm {
     if (this.summary === null) return name;
     if (this.emptyMonth) return `План на ${name.toLowerCase()} ещё не составлен`;
     if (this.overCount > 0)
-      return `${name}: ${plural(this.overCount, ['категория', 'категории', 'категорий'])} на лимите или выше`;
+      return `${name}: ${plural(this.overCount, ['категория', 'категории', 'категорий'])} выше лимита`;
     if (this.overPlanCount > 0)
       return `${name}: ${plural(this.overPlanCount, ['категория', 'категории', 'категорий'])} выше плана`;
     if (this.limitLines.length === 0) return `${name}: лимиты не заданы`;
@@ -121,24 +135,33 @@ export class OverviewVm {
     return `${rate} дохода · ${s.corridor === 'within' ? 'в коридоре' : 'выше коридора'}`;
   });
 
-  /** Подпись «На неделю» в текущем месяце: сколько недель осталось (считает ядро). */
-  weeksHint = $derived.by(() => {
-    const weeksLeft = this.summary?.weeksLeft ?? null;
-    return weeksLeft === null ? null : `до конца месяца осталось ${formatWeeks(weeksLeft)} недели`;
+  /** Подпись «Остатка»: что это значит, а не как считается (формула — в «?»). */
+  remainingHint = $derived.by(() => {
+    const s = this.summary;
+    if (s === null) return '';
+    if (s.income === 0 && s.expenses === 0 && s.savings === 0) return 'доходов и трат пока нет';
+    return s.remaining < 0 ? 'траты и сбережения больше дохода' : 'можно потратить до конца месяца';
   });
 
-  /** Вторая строка «Свободного остатка»: без записей со статусом «План». */
-  freeActualHint = $derived.by(() =>
-    this.summary === null ? '' : `по факту: ${formatMoney(this.summary.freeActual)}`
+  /** «На неделю»: делитель из настроек (по умолчанию 4). */
+  perWeekHint = $derived(
+    `остаток на ${plural(this.settings?.weeksPerMonth ?? 4, ['неделю', 'недели', 'недель'])}`
   );
+
+  /** Дельта расходов к среднему: малые изменения нейтральны, рост — плохо, снижение — хорошо. */
+  expensesTone = $derived.by<'good' | 'bad' | 'neutral'>(() => {
+    const delta = this.overview?.expensesDeltaPercent ?? null;
+    if (delta === null || Math.abs(delta) < EXPENSES_DELTA_TOLERANCE) return 'neutral';
+    return delta > 0 ? 'bad' : 'good';
+  });
 
   incomeHint = $derived.by(() => {
     const s = this.summary;
     if (s === null) return '';
     if (s.income === 0) return 'доходов нет';
     return s.incomeExpected > 0
-      ? `из ${formatMoney(s.income)} · ожидается ${formatMoney(s.incomeExpected)}`
-      : `из ${formatMoney(s.income)} · всё получено`;
+      ? `получено ${formatMoney(s.incomeReceived)} · ожидается ${formatMoney(s.incomeExpected)}`
+      : 'всё получено';
   });
 
   async load(month: string): Promise<void> {
@@ -151,6 +174,7 @@ export class OverviewVm {
       const yearNumber = Number(month.slice(0, 4));
       // Расчёты Rust берутся из кеша, пока данные не менялись; график грузится вместе с остальным.
       const day = dayKey();
+      const debts = this.#loadDebts(day, month);
       const [overview, year, settings, plan, series] = await Promise.all([
         cachedCall(`overview|${day}|month|${month}`, () => summaryApi.month(month)),
         cachedCall(`overview|${day}|year|${String(yearNumber)}`, () => summaryApi.year(yearNumber)),
@@ -161,16 +185,30 @@ export class OverviewVm {
         ),
         categories.ensure()
       ]);
+      const openDebts = await debts;
       if (req !== this.#req) return;
       this.overview = overview;
       this.year = year;
       this.settings = settings;
       this.plan = plan;
       this.series = series;
+      this.debts = openDebts;
     } catch (e) {
       if (req === this.#req) this.error = errorText(e);
     } finally {
       if (req === this.#req) this.loading = false;
+    }
+  }
+
+  /** Открытые долги для блока «Долги»: при ошибке блок просто не показывается, остальной экран работает. */
+  async #loadDebts(day: string, month: string): Promise<DebtDto[]> {
+    try {
+      const list = await cachedCall(`overview|${day}|debts|${month}`, () =>
+        debtsApi.list(month, false)
+      );
+      return list.debts;
+    } catch {
+      return [];
     }
   }
 
@@ -264,16 +302,8 @@ export class OverviewVm {
   }
 }
 
-function plural(n: number, forms: [string, string, string]): string {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  const form =
-    mod10 === 1 && mod100 !== 11
-      ? forms[0]
-      : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
-        ? forms[1]
-        : forms[2];
-  return `${String(n)} ${form}`;
+function plural(n: number, forms: readonly [string, string, string]): string {
+  return `${String(n)} ${pluralRu(n, forms)}`;
 }
 
 /**

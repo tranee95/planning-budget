@@ -3,7 +3,8 @@
 use std::fs;
 use std::path::Path;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use jiff::Timestamp;
+use jiff::civil::Date;
 use planning_budget_core::YearMonth;
 use planning_budget_core::calc::Ledger;
 use planning_budget_import::parse_legacy;
@@ -46,8 +47,8 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>, AppError> {
 pub fn import(
     db: &mut Db,
     bytes: &[u8],
-    now: DateTime<Utc>,
-    today: NaiveDate,
+    now: Timestamp,
+    today: Date,
 ) -> Result<LegacyReportDto, AppError> {
     let book = parse_legacy(bytes)?;
     let report = db.import_legacy(&book, now)?;
@@ -81,7 +82,7 @@ pub fn import(
     })
 }
 
-fn year_totals(db: &Db, year: u16, today: NaiveDate) -> Result<LegacyTotalsDto, AppError> {
+fn year_totals(db: &Db, year: u16, today: Date) -> Result<LegacyTotalsDto, AppError> {
     let data = db.dataset(YearMonth::first_of_year(year)?, YearMonth::new(year, 12)?)?;
     let summary = Ledger::new(&data)?.year_summary(year, month_of(today)?)?;
     Ok(LegacyTotalsDto {

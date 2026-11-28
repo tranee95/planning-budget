@@ -83,14 +83,20 @@ test('справка: порядок блоков, шаг знакомства �
 
 test('настройки: перевыпуск ключа вынесен в «Опасные действия» внизу', async ({ page }) => {
   await page.goto('/settings?vault=open');
+  const categories = page.getByRole('button').filter({
+    hasText: /^(Вид|Сбережения|Теги|Безопасность|Хранилища|Резервные копии|Опасные действия)$/
+  });
+  await expect(categories.last()).toHaveText('Опасные действия');
+
+  await page.getByRole('button', { name: 'Безопасность', exact: true }).click();
+  const security = page.getByRole('region', { name: 'Безопасность' });
+  await expect(security).toBeVisible();
+  await expect(security.getByText('Перевыпуск ключа шифрования')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Опасные действия', exact: true }).click();
   const danger = page.getByRole('region', { name: 'Опасные действия' });
   await expect(danger.getByRole('heading', { name: 'Перевыпуск ключа шифрования' })).toBeVisible();
   await expect(danger.getByText('прежний ключ восстановления перестанет работать')).toBeVisible();
-  const security = page.getByRole('region', { name: 'Безопасность' });
-  await expect(security.getByText('Перевыпуск ключа шифрования')).toHaveCount(0);
-  const dangerBox = await danger.boundingBox();
-  const securityBox = await security.boundingBox();
-  expect(dangerBox?.y ?? 0).toBeGreaterThan(securityBox?.y ?? Infinity);
 });
 
 test('обзор: пустой месяц — призыв составить план вместо нулей, с «Скопировать план из …»', async ({

@@ -11,7 +11,7 @@ workspace = true
 
 [dependencies]
 planning-budget-core.workspace = true
-chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+jiff = { version = "1.0.1", default-features = false, features = ["std"] }
 data-encoding = "2.11.1"
 rusqlite = { version = "0.40.2", features = ["bundled-sqlcipher-vendored-openssl", "functions"] }
 rusqlite_migration = "2.5.0"

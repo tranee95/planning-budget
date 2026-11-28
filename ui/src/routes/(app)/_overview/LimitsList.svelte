@@ -6,6 +6,12 @@
   import type { LimitLine } from '../overview.svelte';
 
   let { lines }: { lines: LimitLine[] } = $props();
+
+  /** Выше лимита, но округлено до 100 % (100,4 %, нулевой лимит) — «>100%»: ровно 100 % — жёлтый. */
+  function percentLabel(row: LimitLine['row']): string {
+    const pct = row.usagePercent ?? 0;
+    return row.level === 'over' && pct <= 100 ? '>100%' : `${String(pct)}%`;
+  }
 </script>
 
 <Card title="Лимиты месяца" formula={FORMULAS.limits}>
@@ -23,9 +29,13 @@
             <span class="num amount">
               {formatMoney(row.fact)} <span class="of">/ {formatMoney(row.limit ?? 0)}</span>
             </span>
-            <span class="num pct {row.level ?? 'ok'}">{row.usagePercent ?? 0}%</span>
+            <span class="num pct {row.level ?? 'ok'}">{percentLabel(row)}</span>
           </div>
-          <Progress value={row.usage ?? 0} label="{category.name}: использование лимита" />
+          <Progress
+            value={row.usage ?? 0}
+            level={row.level}
+            label="{category.name}: использование лимита"
+          />
         </li>
       {/each}
     </ul>
@@ -73,6 +83,9 @@
     font-weight: var(--fw-semibold);
     color: var(--muted);
     text-align: right;
+  }
+  .pct.warn {
+    color: var(--debt);
   }
   .pct.over {
     color: var(--unpl);

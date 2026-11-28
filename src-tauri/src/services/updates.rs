@@ -148,6 +148,18 @@ mod tests {
 
     const NOW: i64 = 1_800_000_000;
 
+    /// Плагин собран без `zip` (#342): он ставит файл из релиза как есть. Режим `v1Compatible`
+    /// публикует `.AppImage.tar.gz`, и такой архив лёг бы поверх приложения на Linux.
+    #[test]
+    fn release_publishes_plain_installers_for_an_updater_without_zip() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.release.conf.json")).unwrap();
+        assert_eq!(
+            conf["bundle"]["createUpdaterArtifacts"],
+            serde_json::json!(true)
+        );
+    }
+
     #[test]
     fn auto_check_runs_when_enabled_and_never_checked() {
         assert!(auto_check_due(true, None, NOW));

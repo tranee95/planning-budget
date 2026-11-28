@@ -1,6 +1,6 @@
 //! Перевыпуск ключа и доведение прерванного перевыпуска при входе.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use planning_budget_storage::{Db, StorageError};
 use planning_budget_vault::{Dek, RecoveryCode, VaultStore};
 use secrecy::SecretString;
@@ -18,7 +18,7 @@ pub(super) fn complete_unlock(
     store: &VaultStore,
     db: Db,
     pending: Option<Dek>,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Option<Zeroizing<String>>, AppError> {
     finish_unlock(state, db)?;
     let Some(next) = pending else {
@@ -58,7 +58,7 @@ pub(super) fn open_db_finishing_rekey(
     store: &VaultStore,
     password: &SecretString,
     dek: &Dek,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<(Db, Option<Dek>), AppError> {
     let path = state.paths().db();
     if !store
@@ -99,7 +99,7 @@ pub(super) fn open_db_finishing_rekey(
 pub fn rekey(
     state: &AppState,
     password: &SecretString,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Zeroizing<String>, AppError> {
     if !state.is_unlocked() {
         return Err(AppError::Locked);

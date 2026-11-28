@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::Path;
 
-use chrono::{DateTime, Duration, TimeZone, Utc};
+use jiff::{SignedDuration, Timestamp};
 use planning_budget_vault::{KdfParams, VaultError, VaultStore, backoff_secs};
 use secrecy::SecretString;
 use tempfile::TempDir;
@@ -25,8 +25,8 @@ fn pw(s: &str) -> SecretString {
     SecretString::from(s)
 }
 
-fn t0() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 10, 1, 12, 0, 0).unwrap()
+fn t0() -> Timestamp {
+    "2026-10-01T12:00:00Z".parse::<Timestamp>().unwrap()
 }
 
 fn new_vault() -> (TempDir, VaultStore, planning_budget_vault::Created) {
@@ -136,9 +136,64 @@ fn backoff_starts_after_third_failure_and_survives_restart() {
         }
     ));
 
-    let later = t0() + Duration::seconds(2);
+    let later = t0() + SignedDuration::from_secs(2);
     restarted.unlock(&pw(PASSWORD), later).unwrap();
     assert_eq!(restarted.status(later).unwrap().retry_after_secs, 0);
+}
+
+/// Формат времени в `vault.json` не меняется при смене библиотеки дат: файл пишет
+/// RFC 3339 в UTC с `Z`, а читаются и прежние записи — с дробной частью и смещением `+00:00`.
+#[test]
+fn vault_json_times_keep_rfc3339_format() {
+    let (dir, store, _created) = new_vault();
+    for _ in 0..3 {
+        store.unlock(&pw("wrong password!"), t0()).unwrap_err();
+    }
+    let path = dir.path().join("vault.json");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains(r#""created_at": "2026-10-01T12:00:00Z""#),
+        "{text}"
+    );
+    assert!(
+        text.contains(r#""last_failed_at": "2026-10-01T12:00:00Z""#),
+        "{text}"
+    );
+
+    // Последняя неудача на полсекунды позже: до конца секундной задержки 1,5 с → ждать 2 с.
+    let older = text
+        .replace(
+            r#""created_at": "2026-10-01T12:00:00Z""#,
+            r#""created_at": "2026-10-01T12:00:00.123456789Z""#,
+        )
+        .replace(
+            r#""last_failed_at": "2026-10-01T12:00:00Z""#,
+            r#""last_failed_at": "2026-10-01T12:00:00.500+00:00""#,
+        );
+    fs::write(&path, older).unwrap();
+    let reopened = VaultStore::new(dir.path().to_path_buf());
+    assert_eq!(reopened.status(t0()).unwrap().retry_after_secs, 2);
+    reopened
+        .unlock(&pw(PASSWORD), t0() + SignedDuration::from_secs(2))
+        .unwrap();
+}
+
+/// Время неудачи у самого конца диапазона дат (повреждённый файл, часы когда-то ушли вперёд):
+/// экран входа не падает, а ждёт не дольше максимальной задержки.
+#[test]
+fn failure_time_at_the_end_of_the_date_range_does_not_panic() {
+    let (dir, store, _created) = new_vault();
+    for _ in 0..3 {
+        store.unlock(&pw("wrong password!"), t0()).unwrap_err();
+    }
+    let path = dir.path().join("vault.json");
+    let text = fs::read_to_string(&path).unwrap().replace(
+        r#""last_failed_at": "2026-10-01T12:00:00Z""#,
+        r#""last_failed_at": "9999-12-30T22:00:00Z""#,
+    );
+    fs::write(&path, text).unwrap();
+    let reopened = VaultStore::new(dir.path().to_path_buf());
+    assert_eq!(reopened.status(t0()).unwrap().retry_after_secs, 60);
 }
 
 #[test]
@@ -147,11 +202,11 @@ fn backoff_is_capped_at_sixty_seconds() {
     let mut last_attempt = t0();
     for _ in 0..12 {
         let _ = store.unlock(&pw("wrong password!"), last_attempt);
-        last_attempt += Duration::seconds(61);
+        last_attempt += SignedDuration::from_secs(61);
     }
-    last_attempt -= Duration::seconds(61);
+    last_attempt -= SignedDuration::from_secs(61);
     assert_eq!(store.status(last_attempt).unwrap().retry_after_secs, 60);
-    let after = last_attempt + Duration::seconds(61);
+    let after = last_attempt + SignedDuration::from_secs(61);
     assert_eq!(store.status(after).unwrap().retry_after_secs, 0);
 }
 
@@ -452,7 +507,7 @@ fn status_reads_the_backup_when_the_main_file_is_gone() {
 #[test]
 fn clock_moved_back_does_not_extend_the_lockout() {
     let (_dir, store, _created) = new_vault();
-    let wrong_clock = t0() + Duration::days(365);
+    let wrong_clock = t0() + SignedDuration::from_hours(24 * 365);
     for _ in 0..3 {
         let _ = store.unlock(&pw("wrong password!"), wrong_clock);
     }
@@ -468,7 +523,7 @@ fn clock_moved_back_does_not_extend_the_lockout() {
         "{err:?}"
     );
     store
-        .unlock(&pw(PASSWORD), t0() + Duration::seconds(2))
+        .unlock(&pw(PASSWORD), t0() + SignedDuration::from_secs(2))
         .unwrap();
 }
 

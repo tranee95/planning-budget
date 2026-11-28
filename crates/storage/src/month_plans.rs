@@ -2,9 +2,9 @@
 //!
 //! Что именно фиксировать, решает `core::calc::Ledger::lock_snapshot`; здесь только запись.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use planning_budget_core::calc::{CarryDecision, CarryFacts, Ledger, carry_decision};
-use planning_budget_core::{BasisPoints, CategoryId, CategoryKind, Money, YearMonth};
+use planning_budget_core::{BasisPoints, CategoryId, CategoryKind, Money, TxId, YearMonth};
 use rusqlite::params;
 
 use crate::records::{validate_amount, validate_title};
@@ -76,13 +76,14 @@ impl Db {
         &mut self,
         month: YearMonth,
         input: &PlanWizardInput,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), StorageError> {
         if self.plan_is_locked(month)? {
             return Err(StorageError::Conflict("plan.locked"));
         }
         let planned: i64 = self.conn.query_row(
-            "SELECT count(*) FROM v_transactions WHERE month = ?1 AND status = 'planned'",
+            "SELECT count(*) FROM v_transactions WHERE month = ?1 AND status = 'planned'
+             AND id NOT IN (SELECT transaction_id FROM debt_payments WHERE transaction_id IS NOT NULL)",
             [month.to_string()],
             |r| r.get(0),
         )?;
@@ -160,7 +161,7 @@ impl Db {
     ///
     /// # Errors
     /// `Conflict("plan.already_locked")`, если месяц уже зафиксирован.
-    pub fn plan_lock(&mut self, month: YearMonth, now: DateTime<Utc>) -> Result<(), StorageError> {
+    pub fn plan_lock(&mut self, month: YearMonth, now: Timestamp) -> Result<(), StorageError> {
         if self.plan_is_locked(month)? {
             return Err(StorageError::Conflict("plan.already_locked"));
         }
@@ -225,7 +226,7 @@ impl Db {
         &mut self,
         from: YearMonth,
         to: YearMonth,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<usize, StorageError> {
         if from == to {
             return Err(StorageError::Invalid("plan.same_month"));
@@ -234,7 +235,8 @@ impl Db {
             return Err(StorageError::Conflict("plan.locked"));
         }
         let planned: i64 = self.conn.query_row(
-            "SELECT count(*) FROM v_transactions WHERE month = ?1 AND status = 'planned'",
+            "SELECT count(*) FROM v_transactions WHERE month = ?1 AND status = 'planned'
+             AND id NOT IN (SELECT transaction_id FROM debt_payments WHERE transaction_id IS NOT NULL)",
             [to.to_string()],
             |r| r.get(0),
         )?;
@@ -243,9 +245,16 @@ impl Db {
         }
 
         let data = self.dataset(from, from)?;
+        let debt_txs: std::collections::BTreeSet<TxId> = {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT transaction_id FROM debt_payments WHERE transaction_id IS NOT NULL",
+            )?;
+            stmt.query_map([], |r| Ok(TxId(r.get(0)?)))?
+                .collect::<Result<_, _>>()?
+        };
         let rows = Ledger::new(&data)
             .map_err(|_| StorageError::Corrupt)?
-            .plan_copy_rows(from);
+            .plan_copy_rows(from, &debt_txs);
         let archived: std::collections::BTreeSet<i64> = data
             .categories
             .iter()
@@ -290,7 +299,7 @@ impl Db {
         &mut self,
         to: YearMonth,
         today: YearMonth,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<usize, StorageError> {
         let month = to.to_string();
         let exists = |sql: &str| -> Result<bool, StorageError> {
@@ -309,7 +318,10 @@ impl Db {
             today,
             locked: self.plan_is_locked(to)?,
             already_carried: exists("SELECT EXISTS (SELECT 1 FROM month_carry WHERE month = ?1)")?,
-            has_records: exists("SELECT EXISTS (SELECT 1 FROM v_transactions WHERE month = ?1)")?,
+            has_records: exists(
+                "SELECT EXISTS (SELECT 1 FROM v_transactions WHERE month = ?1
+                 AND id NOT IN (SELECT transaction_id FROM debt_payments WHERE transaction_id IS NOT NULL))",
+            )?,
             newer_data: exists("SELECT EXISTS (SELECT 1 FROM v_transactions WHERE month > ?1)")?,
             source: source
                 .as_deref()
